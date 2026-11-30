@@ -64,7 +64,7 @@ def import_apps():
     from app11_dag_dependance_new import app11_new_layout, register_callbacks as register_callbacks_app11_new
     from app13_mccc_administratif import app13_administratif_layout, register_callbacks as register_callbacks_app13_administratif
     from app14_check_administratif import app14_administratif_layout, register_callbacks as register_callbacks_app14_administratif    
-    from apc_dash.apc_hub import apc_hub_layout, register_apc_hub_callbacks
+    #from apc_dash.apc_hub import apc_hub_layout, register_apc_hub_callbacks
 
     return {
         'app2': (app2_layout, register_callbacks_app2),
@@ -86,7 +86,7 @@ def import_apps():
         'app11_new': (app11_new_layout, register_callbacks_app11_new),
         'app13_administratif': (app13_administratif_layout, register_callbacks_app13_administratif),
         'app14_administratif': (app14_administratif_layout, register_callbacks_app14_administratif),
-        'apc20_hub': (apc_hub_layout, register_apc_hub_callbacks),
+        #'apc20_hub': (apc_hub_layout, register_apc_hub_callbacks),
 
     }
 
