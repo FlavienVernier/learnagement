@@ -1,0 +1,122 @@
+# Purpose: build the 4 images, create throwaway test secrets and deploy the Learnagement Kubernetes base on a LOCAL cluster.
+# Usage (PowerShell, from the repository root):  .\kubernetes\test-local.ps1
+# Options: -SkipBuild  reuse images already built.
+# WARNING: local test only. Values below are throwaway; never use them anywhere real.
+param([switch]$SkipBuild)
+
+$ErrorActionPreference = "Stop"
+$Namespace = "learnagement"
+
+function Step($message) { Write-Host "`n=== $message ===" -ForegroundColor Cyan }
+
+function Exec {
+    & $args[0] $args[1..($args.Count - 1)]
+    if ($LASTEXITCODE -ne 0) { throw "Command failed: $($args -join ' ')" }
+}
+
+# --- 0. Safety checks -------------------------------------------------------
+Step "0. Check the cluster you are about to use"
+$context = (kubectl config current-context).Trim()
+Write-Host "Current kubectl context: $context"
+if ($context -notmatch "^(docker-desktop|kind-.*|minikube)$") {
+    throw "Context '$context' does not look like a LOCAL cluster. Stop here to avoid touching a shared cluster."
+}
+Exec kubectl get nodes
+
+# --- 1. Build images (one at a time: Next.js needs a lot of RAM) -------------
+$images = @(
+    @{ Name = "learnagement/backend-k8s:ci-local";     File = "docker/kubernetes/backend/Dockerfile" },
+    @{ Name = "learnagement/front-php-k8s:ci-local";   File = "docker/kubernetes/front-php/Dockerfile" },
+    @{ Name = "learnagement/front-dash:ci-local";      File = "docker/kubernetes/front-dash/Dockerfile" },
+    @{ Name = "learnagement/front-nextjs:ci-local";    File = "docker/kubernetes/front-nextjs/Dockerfile" }
+)
+
+if (-not $SkipBuild) {
+    Step "1. Build the 4 images (Next.js last, it is the heaviest)"
+    foreach ($image in $images) {
+        Write-Host "Building $($image.Name)..."
+        Exec docker build -f $image.File -t $image.Name .
+    }
+}
+
+# --- 2. Make images visible to the cluster -----------------------------------
+Step "2. Make the images available to the cluster"
+if ($context -like "kind-*") {
+    $clusterName = $context -replace "^kind-", ""
+    foreach ($image in $images) { Exec kind load docker-image $image.Name --name $clusterName }
+} else {
+    Write-Host "Context '$context': locally built images are normally visible directly, nothing to load."
+}
+
+# --- 3. Namespace + throwaway secrets ---------------------------------------
+Step "3. Create namespace, secrets and config (test values)"
+kubectl create namespace $Namespace --dry-run=client -o yaml | kubectl apply -f -
+if ($LASTEXITCODE -ne 0) { throw "namespace creation failed" }
+
+kubectl -n $Namespace create secret generic learnagement-database-credentials `
+    --from-literal=MYSQL_DATABASE=learnagement `
+    --from-literal=MYSQL_USER=learn `
+    --from-literal=MYSQL_PASSWORD=test-password-1234 `
+    --from-literal=MYSQL_ROOT_PASSWORD=test-root-1234 `
+    --dry-run=client -o yaml | kubectl apply -f -
+if ($LASTEXITCODE -ne 0) { throw "database secret failed" }
+
+$jwtKey = "local-test-signing-key-change-me-0123456789"   # MUST be identical in the auth Secret and in the PHP .env
+kubectl -n $Namespace create secret generic learnagement-auth-secrets `
+    --from-literal=JWT_SIGNING_KEY=$jwtKey `
+    --dry-run=client -o yaml | kubectl apply -f -
+if ($LASTEXITCODE -ne 0) { throw "auth secret failed" }
+
+kubectl -n $Namespace create configmap learnagement-app-config `
+    --from-literal=SESSION_TIMEOUT=3600 `
+    --from-literal=INSTANCE_URL=localhost `
+    --from-literal=FRONT_PHP_PORT=8080 `
+    --from-literal=FRONT_NEXTAUTH_PORT=3000 `
+    --dry-run=client -o yaml | kubectl apply -f -
+if ($LASTEXITCODE -ne 0) { throw "app config failed" }
+
+# PHP .env, built from the variables front_PHP actually reads (getenv / $_ENV), checked in the source.
+# No database credentials here on purpose: PHP only talks to the Backend.
+$phpEnv = Join-Path $env:TEMP "learnagement-php.env"
+@"
+INSTANCE_PROTOCOL=http
+FRONT_PHP_PROTOCOL=http
+INSTANCE_URL=localhost
+BACKEND_PYTHON_DOCKER_URL=backend
+BACKEND_PYTHON_DOCKER_PORT=4000
+BACKEND_PYTHON_PORT=4000
+JWT_SIGNING_KEY=$jwtKey
+CAS_MOCK_ENABLED=true
+CAS_HOST=http://cas.invalid
+CAS_ALLOWED_GROUPS=local-test-group
+CAS_SERVICE_TOKEN=local-test-token
+"@ | Set-Content -Path $phpEnv -Encoding ascii
+
+kubectl -n $Namespace create secret generic learnagement-php-runtime `
+    --from-file=.env=$phpEnv `
+    --dry-run=client -o yaml | kubectl apply -f -
+if ($LASTEXITCODE -ne 0) { throw "php runtime secret failed" }
+Remove-Item $phpEnv -Force
+
+# --- 4. Deploy -----------------------------------------------------------------
+Step "4. Deploy with the local overlay"
+Exec kubectl apply -k kubernetes/overlays/local
+
+Step "5. Wait for the Pods (MySQL first, then everything else)"
+kubectl -n $Namespace rollout status statefulset/mysql --timeout=300s
+kubectl -n $Namespace wait --for=condition=Available deployment --all --timeout=600s
+
+Step "6. Result"
+kubectl -n $Namespace get pods -o wide
+
+Write-Host @"
+
+Next steps (manual):
+  - If a Pod is not Running:  kubectl -n $Namespace describe pod <name>   and   kubectl -n $Namespace logs <name>
+  - The database is EMPTY: the SQL init scripts are not mounted in the StatefulSet. Import the schema before testing the app.
+  - Nothing is exposed outside the cluster. In separate terminals:
+      kubectl -n $Namespace port-forward svc/backend 4000:4000
+      (same for the PHP, Next.js and Dash Services, see: kubectl -n $Namespace get svc)
+  - Then:  python tests/integration/smoke_services.py --backend http://localhost:4000 --php ... --next ... --dash ...
+  - Clean up everything:  kubectl delete namespace $Namespace
+"@

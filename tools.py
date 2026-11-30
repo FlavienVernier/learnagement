@@ -7,11 +7,16 @@ from getpass import getpass
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-import atexit, termios
+import atexit
+
+try:
+    import termios
+except ImportError:
+    termios = None
 
 
 def __protect_tty__():
-    if not sys.stdin.isatty():
+    if termios is None or not sys.stdin.isatty():
         return
     fd = sys.stdin.fileno()
     saved = termios.tcgetattr(fd)

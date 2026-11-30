@@ -1,0 +1,14 @@
+# Purpose: local test overlay. Reuses kubernetes/base unchanged and swaps the placeholder image tags for locally built images.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: learnagement/backend-k8s
+    newTag: ci-local
+  - name: learnagement/front-php-k8s
+    newTag: ci-local
+  - name: learnagement/front-nextjs
+    newTag: ci-local
+  - name: learnagement/front-dash
+    newTag: ci-local
