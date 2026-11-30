@@ -1,3 +1,5 @@
+# docker_compose.py
+
 import json
 import logging
 import os
@@ -114,6 +116,16 @@ class ComposeConfig:
                 raise ValueError(
                     "FRONT_SUBNET / TRAEFIK_FRONT_IP manquants, invalides ou incohérents (requis avec Traefik)")
 
+# --- ComposeConfig : méthode utilitaire ---
+    def local_ports(self) -> dict[str, str]:
+        """Ports d'accès direct (mode local uniquement) : service -> port publié."""
+        if self.mode != "local":
+            return {}
+        return {
+            "phpmyadmin":       self.pma_port,
+            "front_php":        self.php_port,
+            "front_dashplotly": self.dash_port,
+        }
 
 ########################################
 # Helpers de génération YAML
@@ -221,30 +233,39 @@ def _ports(cfg: ComposeConfig, mapping: str, only_without_traefik: bool = False)
         return ""
     return _block_short("ports", [mapping])
 
-
-def _traefik_labels(cfg: ComposeConfig, name: str, subdomain: str, port: str,
-                    scheme: str, auth: bool = False) -> str:
+def _traefik_labels(cfg, name, subdomain, port, scheme, auth=False) -> str:
     if not cfg.traefik:
         return ""
     router = f"{name}_{cfg.instance}"
-    rules=[f"`{subdomain}.{cfg.domain}`", f"`{subdomain}.{cfg.instance_url}`"]
+    rules = [f"`{subdomain}.{cfg.domain}`", f"`{subdomain}.{cfg.instance_url}`"]
     labels = [
         "traefik.enable=true",
         f"traefik.http.routers.{router}.rule={' || '.join(f'Host({r})' for r in rules)}",
-        #f"traefik.http.routers.{router}.rule=Host(`{subdomain}.{cfg.domain}`)",
         f"traefik.http.routers.{router}.entrypoints=websecure",
         f"traefik.http.routers.{router}.tls=true",
         f"traefik.http.services.{router}.loadbalancer.server.port={port}",
         f"traefik.http.services.{router}.loadbalancer.server.scheme={scheme}",
     ]
     if scheme == "https":
-        # certificat interne du conteneur : défini dans traefik/dynamic.yml
         labels.append(f"traefik.http.services.{router}.loadbalancer.serversTransport=insecure@file")
     if cfg.mode == "domain":
         labels.append(f"traefik.http.routers.{router}.tls.certresolver=myresolver")
+
+    # --- Double entrée : accès direct par port (mode local uniquement) ---
+    if name in cfg.local_ports():
+        r_port = f"{router}_port"
+        labels += [
+            f"traefik.http.routers.{r_port}.rule=PathPrefix(`/`)",
+            f"traefik.http.routers.{r_port}.entrypoints=ep_{name}",
+            f"traefik.http.routers.{r_port}.tls=true",
+            f"traefik.http.routers.{r_port}.service={router}",   # réutilise le même service
+        ]
+
     if auth:
         mw = f"auth_{cfg.instance}"
         labels.append(f"traefik.http.routers.{router}.middlewares={mw}")
+        if name in cfg.local_ports():
+            labels.append(f"traefik.http.routers.{router}_port.middlewares={mw}")
         labels.append(f"traefik.http.middlewares.{mw}.basicauth.users=${{PMA_BASICAUTH}}")
     return _block_short("labels", labels)
 
@@ -264,6 +285,8 @@ def _traefik_command(cfg: ComposeConfig) -> list:
         "--entrypoints.web.http.redirections.entrypoint.to=websecure",
         "--entrypoints.web.http.redirections.entrypoint.scheme=https",
     ]
+    for name, port in cfg.local_ports().items():
+        cmd.append(f"--entrypoints.ep_{name}.address=:{port}")
     if cfg.mode == "domain":
         cmd += [
             f"--certificatesresolvers.myresolver.acme.email={cfg.acme_email}",
@@ -325,12 +348,15 @@ def _gen_reverse_proxy_traefik(cfg: ComposeConfig) -> str:
         volumes.append("./letsencrypt:/letsencrypt")
     if cfg.mode == "local":
         volumes.append("../certs/traefik:/certs:ro")
+    ports = ["80:80", "443:443", f"127.0.0.1:{cfg.traefik_api_port}:8080"]
+    ports += [f"{p}:{p}" for p in cfg.local_ports().values()]
     return _svc(
         f"    {TRAEFIK_SERVICE}_{cfg.instance}:",
         "        image: traefik:v3.7",
         f"        container_name: learnagement_{TRAEFIK_SERVICE}_{cfg.instance}",
         _block_short("command", _traefik_command(cfg)),
-        _block_short("ports", ["80:80", "443:443", f"127.0.0.1:{cfg.traefik_api_port}:8080"]),
+        #_block_short("ports", ["80:80", "443:443", f"127.0.0.1:{cfg.traefik_api_port}:8080"]),
+        _block_short("ports", ports),
         _block_short("volumes", volumes),
         _networks(cfg, "front", f"{cfg.traefik_front_ip}", "front", "back", "socket_proxy"),
         "        restart: unless-stopped",
@@ -576,22 +602,31 @@ def _prepare_traefik_files(cfg: ComposeConfig, compose_dir: Path) -> None:
     if cfg.mode == "local":
         Path("certs/traefik").mkdir(parents=True, exist_ok=True)
 
-    content = (
-        "http:\n"
-        "  serversTransports:\n"
-        "    insecure:\n"
-        "      insecureSkipVerify: true\n"
-    )
-    # Certificat de confiance généré avec mkcert (sinon Traefik sert son certificat auto-signé)
+    lines = [
+        "http:",
+        "  serversTransports:",
+        "    insecure:",
+        "      insecureSkipVerify: true",
+    ]
+
+    # Mode local : certificat signé par la CA locale.
+    # defaultCertificate est indispensable pour l'accès par IP:port
+    # (pas de SNI, donc Traefik sert le certificat par défaut).
     if cfg.mode == "local" and Path("certs/traefik/local.pem").exists() \
             and Path("certs/traefik/local-key.pem").exists():
-        content += (
-            "tls:\n"
-            "  certificates:\n"
-            "    - certFile: /certs/local.pem\n"
-            "      keyFile: /certs/local-key.pem\n"
-        )
-    (compose_dir / "traefik" / "dynamic.yml").write_text(content, encoding="utf-8")
+        lines += [
+            "tls:",
+            "  stores:",
+            "    default:",
+            "      defaultCertificate:",
+            "        certFile: /certs/local.pem",
+            "        keyFile: /certs/local-key.pem",
+            "  certificates:",
+            "    - certFile: /certs/local.pem",
+            "      keyFile: /certs/local-key.pem",
+        ]
+
+    (compose_dir / "traefik" / "dynamic.yml").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 ########################################

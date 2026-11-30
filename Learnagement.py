@@ -1,4 +1,7 @@
 # coding=utf-8
+
+# Learnagement.py
+
 import glob
 import logging
 import os
@@ -400,6 +403,9 @@ async def __start__(docker_option=None):
     __dbConfiguration__()
     __dbData_configuration__()
 
+    if os.environ["ENV"] == "prod" and os.getenv("TRAEFIK_MODE") == "local":
+        from Learnagement_Security import generate_traefik_local_cert  # adaptez le nom du module
+        generate_traefik_local_cert()
     docker_compose.gen_docker_compose_yml(containers[os.environ["ENV"]])
 
     __security_check()

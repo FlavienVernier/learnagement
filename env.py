@@ -1,3 +1,4 @@
+# env.py
 import logging
 import os
 import re
@@ -5,8 +6,8 @@ import shutil
 
 
 import dotenv
-from dotenv import dotenv_values
-from sympy.polys.domains import domain
+#from dotenv import dotenv_values
+#from sympy.polys.domains import domain
 from tools import get_local_ip_and_hostname, __generate_secret__, __ask
 from config import GREEN, YELLOW, NC, containers, container_app_dirs, envs, RED
 
@@ -18,6 +19,43 @@ def __generate_basic_auth(user: str, password: str) -> str:
     # Traefik/Go accepte $2y$, on normalise le préfixe de la lib Python ($2b$)
     hashed = hashed.replace("$2b$", "$2y$", 1)
     return f"{user}:{hashed}"
+
+def __ask_traefik_mode() -> str:
+    """Demande le mode Traefik de la prod et refuse toute valeur invalide."""
+    while True:
+        mode = (__ask("Traefik mode ([local], domain): ") or "local").strip().lower()
+        if mode in ("local", "domain"):
+            return mode
+        print(f"{YELLOW}Invalid mode '{mode}', expected 'local' or 'domain'{NC}")
+
+
+def __public_urls(env_vars: dict, env: str, traefik_mode: str | None) -> dict:
+    """
+    URLs canoniques publiques des fronts (celles que les apps utilisent pour
+    générer leurs liens absolus, redirections, cookies, ...).
+
+      dev          : http://<host>:<port>
+      prod/local   : https://<host>:<port>       (accès par port, sans DNS)
+      prod/domain  : https://<sous-domaine>.<DOMAIN>
+
+    En prod/local, l'accès par sous-domaine reste possible (routers Traefik),
+    mais l'URL canonique est celle par port car elle ne dépend pas du DNS.
+    """
+    host = env_vars["INSTANCE_URL"]
+    fronts = {
+        "FRONT_PHP_URL":  ("FRONT_PHP_PORT",  "FRONT_PHP_SUBDOMAIN"),
+        "FRONT_DASH_URL": ("FRONT_DASH_PORT", "FRONT_DASH_SUBDOMAIN"),
+    }
+
+    urls = {}
+    for url_key, (port_key, subdomain_key) in fronts.items():
+        if env != "prod":
+            urls[url_key] = f"http://{host}:{env_vars[port_key]}"
+        elif traefik_mode == "domain":
+            urls[url_key] = f"https://{env_vars[subdomain_key]}.{env_vars['DOMAIN']}"
+        else:  # prod / local
+            urls[url_key] = f"https://{host}:{env_vars[port_key]}"
+    return urls
 
 ############################
 # Manage existing env files
@@ -182,45 +220,40 @@ def __generate_base_env(env: str):
     default_env_vars["INSTANCE_NAME"] = instance_name
     default_env_vars["COMPOSE_PROJECT_NAME"] = f"learnagement_{instance_name}"
 
-    default_env_vars["COMPOSE_PROJECT_NAME"] = f"learnagement_{instance_name}"
-
-
     default_env_vars["CAS_SERVICE_TOKEN"] = str(__generate_secret__( info = "CAS Generated Encryption Key").hex())
     default_env_vars["JWT_SIGNING_KEY"] = str(__generate_secret__( info = "LNM Generated Encryption Key").hex())
     default_env_vars["NEXTAUTH_SECRET"] = str(__generate_secret__( info = "NextAuth.js Generated Encryption Key").hex())
     default_env_vars["INTERNAL_PROXY_SECRET"] = str(__generate_secret__( info = "Proxy IP authentifie l'en-tête X-Client-IP").hex())
+
     protocol = "http"
     default_env_vars["FRONT_PHP_PROTOCOL"] = protocol
     default_env_vars["DASH_PHP_PROTOCOL"] = protocol
-
     default_env_vars["INSTANCE_PROTOCOL"] = protocol
     default_env_vars["INSTANCE_IP"], default_env_vars["INSTANCE_URL"] = get_local_ip_and_hostname()
 
     # MySQL
     default_env_vars["MYSQL_SERVER"] = f"learnagement_data_mysql_{instance_name}"
-
     default_env_vars["MYSQL_ROOT_PASSWORD"] = __ask("MySQL Root password: ", secret=True)
     default_env_vars["MYSQL_USER_PASSWORD"] = __ask("Give the MySQL User password: ", secret=True)
     default_env_vars["LEARNAGEMENT_ADMINISTRATOR_PASSWORD"] =  __ask("Give the Learnagement Administrator password: ", secret=True)
 
-    default_env_vars["FRONT_PHP_URL"] =f"{protocol}://{default_env_vars["INSTANCE_URL"]}:{default_env_vars["FRONT_PHP_PORT"]}"
-    default_env_vars["FRONT_DASH_URL"] = f"{protocol}://{default_env_vars["INSTANCE_URL"]}:{default_env_vars["FRONT_DASH_PORT"]}"
-
-    # phpMyAdmin (BasicAuth Traefik)
-    if env == "prod" :
-        traefik_mode = __ask("Traefik mode ([local], domain): ") or "local"
-        if traefik_mode == "domain" :
+    # rod : Traefik, domaine, phpMyAdmin (BasicAuth Traefik)
+    traefik_mode = None
+    if env == "prod":
+        traefik_mode = __ask_traefik_mode()
+        default_env_vars["TRAEFIK_MODE"] = traefik_mode
+        if traefik_mode == "domain":
             default_env_vars["DOMAIN"] = __ask("App domain (ex: learnagement.fr): ")
             default_env_vars["ACME_EMAIL"] = __ask("ACME mail (ex: toto@learnagement.fr): ")
         else:
             default_env_vars["DOMAIN"] = "localhost"
-        default_env_vars["TRAEFIK_MODE"] = traefik_mode
+
         pma_user = __ask("phpMyAdmin BasicAuth user [admin]: ") or "admin"
         pma_password = __ask("phpMyAdmin BasicAuth password: ", secret=True)
         default_env_vars["PMA_BASICAUTH"] = __generate_basic_auth(pma_user, pma_password)
 
-        default_env_vars["FRONT_PHP_URL"] =f"{protocol}://{default_env_vars["FRONT_PHP_SUBDOMAIN"]}.{default_env_vars["INSTANCE_URL"]}"
-        default_env_vars["FRONT_DASH_URL"] = f"{protocol}://{default_env_vars["FRONT_DASH_SUBDOMAIN"]}.{default_env_vars["INSTANCE_URL"]}"
+    # URLs canoniques, calculées une seule fois selon le mode
+    default_env_vars.update(__public_urls(default_env_vars, env, traefik_mode))
 
 
     #ToDo check if passwords are different if prod env
