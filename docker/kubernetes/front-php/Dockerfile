@@ -1,11 +1,8 @@
 # Purpose: build the non-root PHP/Apache image on the Kubernetes service port.
 FROM php:8.5-apache AS php-base
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libcurl4 libxml2 libcurl4-openssl-dev libxml2-dev \
-    && docker-php-ext-install curl dom mysqli simplexml \
-    && apt-get purge -y --auto-remove libcurl4-openssl-dev libxml2-dev \
-    && rm -rf /var/lib/apt/lists/*
+# curl, dom, simplexml et xml sont déjà inclus dans l'image officielle php:8.5 ; seul mysqli manque
+RUN docker-php-ext-install mysqli
 
 FROM php-base AS dependencies
 

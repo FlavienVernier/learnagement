@@ -98,12 +98,25 @@ kubectl -n $Namespace create secret generic learnagement-php-runtime `
 if ($LASTEXITCODE -ne 0) { throw "php runtime secret failed" }
 Remove-Item $phpEnv -Force
 
+# MySQL init scripts (same sources as the Docker Compose stack: db/sql = schema, db/data = optional test data).
+# MySQL runs them in alphabetical order, only when its data volume is empty.
+# Server-side apply: the ConfigMap (~450 KB) is too large for the client-side "last-applied" annotation (256 KB).
+$sqlFiles = @(Get-ChildItem db/sql -Filter *.sql -File)
+if (Test-Path db/data) { $sqlFiles += @(Get-ChildItem db/data -Filter *.sql -File) }
+if ($sqlFiles.Count -eq 0) { throw "No SQL init script found in db/sql" }
+Write-Host "MySQL init scripts: $($sqlFiles.Count) files"
+$fromFileArgs = $sqlFiles | ForEach-Object { "--from-file=$($_.Name)=$($_.FullName)" }
+kubectl -n $Namespace create configmap learnagement-mysql-init @fromFileArgs --dry-run=client -o yaml |
+    kubectl apply --server-side --force-conflicts -f -
+if ($LASTEXITCODE -ne 0) { throw "mysql init configmap failed" }
+
 # --- 4. Deploy -----------------------------------------------------------------
 Step "4. Deploy with the local overlay"
 Exec kubectl apply -k kubernetes/overlays/local
 
 Step "5. Wait for the Pods (MySQL first, then everything else)"
-kubectl -n $Namespace rollout status statefulset/mysql --timeout=300s
+# "rollout status" does not work with the OnDelete update strategy used by MySQL: wait for a Ready replica instead.
+kubectl -n $Namespace wait --for=jsonpath='{.status.readyReplicas}'=1 statefulset/mysql --timeout=600s
 kubectl -n $Namespace wait --for=condition=Available deployment --all --timeout=600s
 
 Step "6. Result"
@@ -113,7 +126,8 @@ Write-Host @"
 
 Next steps (manual):
   - If a Pod is not Running:  kubectl -n $Namespace describe pod <name>   and   kubectl -n $Namespace logs <name>
-  - The database is EMPTY: the SQL init scripts are not mounted in the StatefulSet. Import the schema before testing the app.
+  - The database is initialised from db/sql + db/data on the FIRST start only (empty volume).
+    To reload it from scratch:  kubectl delete namespace $Namespace   then run this script again.
   - Nothing is exposed outside the cluster. In separate terminals:
       kubectl -n $Namespace port-forward svc/backend 4000:4000
       (same for the PHP, Next.js and Dash Services, see: kubectl -n $Namespace get svc)

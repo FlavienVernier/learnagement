@@ -12,3 +12,5 @@ images:
     newTag: ci-local
   - name: learnagement/front-dash
     newTag: ci-local
+patches:
+  - path: mysql-init-patch.yaml

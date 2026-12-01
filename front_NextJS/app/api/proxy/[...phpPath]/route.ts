@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
     return handleRequest(req, 'GET');
 }
 
-export async function handleRequest(req: NextRequest, method: string) {
+async function handleRequest(req: NextRequest, method: string) {
     // Récupère l'url du backend php
     //const phpurl = process.env.PHP_BACKEND_DOCKER_URL;
     const backendUrl =

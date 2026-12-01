@@ -1,0 +1,20 @@
+# Purpose: local test only. Mount the SQL init scripts (schema + test data) into MySQL, like the Docker Compose
+# bind mount ../db/docker-entrypoint-initdb.d. The ConfigMap "learnagement-mysql-init" is created by test-local.ps1
+# from db/sql/*.sql and db/data/*.sql. MySQL only runs these scripts when its data volume is EMPTY (first start).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mysql
+spec:
+  template:
+    spec:
+      containers:
+        - name: mysql
+          volumeMounts:
+            - name: mysql-init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: mysql-init
+          configMap:
+            name: learnagement-mysql-init

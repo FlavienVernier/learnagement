@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import SessionWrapper from "@/lib/SessionWrapper";
 import "./globals.css";
@@ -22,7 +23,8 @@ export default function RootLayout({
       <SessionWrapper>
           <html lang="fr">
           <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
-          {children}
+          {/* Suspense requis pour le build prod : des pages utilisent useSearchParams() */}
+          <Suspense>{children}</Suspense>
           </body>
           </html>
       </SessionWrapper>
