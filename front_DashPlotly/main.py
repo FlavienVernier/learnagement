@@ -65,6 +65,7 @@ def import_apps():
     from app13_mccc_administratif import app13_administratif_layout, register_callbacks as register_callbacks_app13_administratif
     from app14_check_administratif import app14_administratif_layout, register_callbacks as register_callbacks_app14_administratif    
     #from apc_dash.apc_hub import apc_hub_layout, register_apc_hub_callbacks
+    from app15_etudiants_administratif import app15_administratif_layout, register_callbacks as register_callbacks_app15_administratif
 
     return {
         'app2': (app2_layout, register_callbacks_app2),
@@ -87,7 +88,7 @@ def import_apps():
         'app13_administratif': (app13_administratif_layout, register_callbacks_app13_administratif),
         'app14_administratif': (app14_administratif_layout, register_callbacks_app14_administratif),
         #'apc20_hub': (apc_hub_layout, register_apc_hub_callbacks),
-
+        'app15_administratif': (app15_administratif_layout, register_callbacks_app15_administratif),
     }
 
 LOGO = "https://placehold.co/100x100"
@@ -104,6 +105,7 @@ menu_items = {
         ('Check', 'app14_administratif'),
         ('Charge enseignant', 'app7_administratif'),
         ('Approche par compétences', 'apc20_hub'),
+        ('Gestion des étudiants', 'app15_administratif'),
     ],
     'enseignant': [
         ('Vue modules', 'app5_enseignant_view'),

@@ -344,6 +344,10 @@ def __from_env__(env=None):
         exit()
 
 def __from_scratch__():
+    """
+    remove all conf and data
+    """
+
     dotenv.load_dotenv()
 
     if __is_compose_running(os.environ["COMPOSE_PROJECT_NAME"], os.environ["DOCKER_COMPOSE_COMMAND"]):
@@ -503,6 +507,11 @@ def start(docker_options:str|None=None, restart:bool=False, rebuild:bool=False, 
 
         if env:
             __from_env__(env)
+            rebuild = True
+
+        dotenv.load_dotenv()
+
+        if os.environ["ENV"] == "prod" and __get_git_branch() != "main":
             rebuild = True
 
         if rebuild and not test:
