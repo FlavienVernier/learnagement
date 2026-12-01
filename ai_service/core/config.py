@@ -19,6 +19,12 @@ class Settings:
     # Mode "thinking" (qwen3.x...) : très lent sur CPU, désactivé par défaut
     LLM_THINK: bool = os.getenv("LLM_THINK", "false").strip().lower() in ("1", "true", "yes")
 
+    # RAG : base vectorielle Qdrant
+    QDRANT_URL: str = os.getenv("QDRANT_URL", "http://localhost:6333").rstrip("/")
+    QDRANT_API_KEY: str = os.getenv("QDRANT_API_KEY", "")
+    RAG_COLLECTION: str = os.getenv("RAG_COLLECTION", "learnagement_docs")
+    RAG_TOP_K: int = int(os.getenv("RAG_TOP_K", "5"))
+
     # Même secret et même algo que backend_python : un JWT Learnagement est valide ici
     INSTANCE_SECRET: str = os.getenv("INSTANCE_SECRET", "")
     JWT_ALGORITHM: str = "HS256"

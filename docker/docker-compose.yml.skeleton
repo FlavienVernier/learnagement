@@ -167,6 +167,24 @@ services:
             ollama_${INSTANCE_NAME}:
                 condition: service_healthy
 
+    qdrant_${INSTANCE_NAME}:
+        # Base vectorielle du RAG (dev et prod). Version figée : la changer volontairement.
+        container_name: learnagement_qdrant_${INSTANCE_NAME}
+        image: qdrant/qdrant:v1.20.0
+        restart: unless-stopped
+        networks:
+            - learnagement_back_${INSTANCE_NAME}
+        environment:
+            - QDRANT__SERVICE__API_KEY=${QDRANT_API_KEY}
+            - QDRANT__TELEMETRY_DISABLED=true
+        volumes:
+            - learnagement_qdrant_data_${INSTANCE_NAME}:/qdrant/storage
+        healthcheck:
+            test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+            interval: 5s
+            timeout: 5s
+            retries: 20
+
     ai_service_${INSTANCE_NAME}:
         container_name: learnagement_ai_service_${INSTANCE_NAME}
         build: ./ai_service/
@@ -185,6 +203,8 @@ services:
         depends_on:
             backend_python_${INSTANCE_NAME}:
                 condition: service_healthy
+            qdrant_${INSTANCE_NAME}:
+                condition: service_healthy
             ollama_init_${INSTANCE_NAME}:
                 condition: service_completed_successfully
                 required: false
@@ -196,6 +216,7 @@ services:
 volumes:
     learnagement_persistent_db_${INSTANCE_NAME}:
     learnagement_ollama_models_${INSTANCE_NAME}:
+    learnagement_qdrant_data_${INSTANCE_NAME}:
 networks:
     # network to access to fronts (only fronts and backends on this network)
     learnagement_front_${INSTANCE_NAME}:

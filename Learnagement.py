@@ -241,6 +241,10 @@ def __generate_base_env():
     # AI service : Ollama local de l'instance (scénario A)
     default_env_vars["LLM_URL"] = f"http://ollama_{instance_name}:11434/v1"
 
+    # RAG : base vectorielle Qdrant de l'instance, protégée par une clé générée
+    default_env_vars["QDRANT_URL"] = f"http://qdrant_{instance_name}:6333"
+    default_env_vars["QDRANT_API_KEY"] = str(__generate_secret__().hex())
+
     return default_env_vars
 
 

@@ -1,6 +1,6 @@
 """ai_service : couche IA de Learnagement (API RAG, chatbot, agent doc).
 
-Phase 0 : /health, /chat, /llm/health.
+Phase 0 : /health, /chat, /llm/health, /rag/health.
 Règle d'architecture : ce service ne se connecte jamais à MySQL. Pour lire des
 données, il appelle backend_python avec le JWT de l'utilisateur.
 """
@@ -10,12 +10,13 @@ import os
 import uvicorn
 from fastapi import FastAPI
 
-from api import chat
+from api import chat, rag
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(name)s - %(message)s")
 
 app = FastAPI(title="Learnagement ai_service", version="0.1.0")
 app.include_router(chat.router)
+app.include_router(rag.router)
 
 
 @app.get("/health", include_in_schema=False)
