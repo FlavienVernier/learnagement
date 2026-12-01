@@ -34,7 +34,7 @@ YELLOW='\033[0;33m'
 #White='\033[0;37m'
 NC = "\033[0m"  # No color
 
-containers = ["docker", "backend_python", "front_PHP", "front_DashPlotly", "front_NextJS", ]
+containers = ["docker", "backend_python", "front_PHP", "front_DashPlotly", "front_NextJS", "ai_service" ]
 envs = {"dev", "prod"}
 
 logging.basicConfig(format='%(levelname)s: %(message)s', level=logging.INFO)
@@ -237,6 +237,9 @@ def __generate_base_env():
 
     # Backend
     default_env_vars["BACKEND_PYTHON_DOCKER_URL"] = f"learnagement_backend_python_{instance_name}"
+
+    # AI service : Ollama local de l'instance (scénario A)
+    default_env_vars["LLM_URL"] = f"http://ollama_{instance_name}:11434/v1"
 
     return default_env_vars
 
@@ -466,6 +469,11 @@ def __docker_configuration__():
         __searchReplaceInFile__("docker-compose.yml", "${DOCKER_SSL_EXTERNAL_DIR}", str(os.environ["DOCKER_SSL_EXTERNAL_DIR"]))
     elif(os.path.getmtime("docker-compose.yml.skeleton") > os.path.getmtime("docker-compose.yml")):
         logging.warning(f"{YELLOW}docker-compose.yml.skeleton has been updated, your docker-compose.yml can be deprecated{NC}")
+
+    # Surcharge GPU (optionnelle) : activée seulement si COMPOSE_FILE la cite dans le .env
+    if os.path.exists("docker-compose.gpu.yml.skeleton") and not os.path.exists("docker-compose.gpu.yml"):
+        shutil.copy("docker-compose.gpu.yml.skeleton", "docker-compose.gpu.yml")
+        __searchReplaceInFile__("docker-compose.gpu.yml", "${INSTANCE_NAME}", os.environ["INSTANCE_NAME"])
 
     os.chdir("..")
 

@@ -124,8 +124,78 @@ services:
         depends_on:
             backend_python_${INSTANCE_NAME}:
                 condition: service_healthy
+
+    ollama_${INSTANCE_NAME}:
+        container_name: learnagement_ollama_${INSTANCE_NAME}
+        image: ollama/ollama:latest
+        profiles: ["local-llm"]
+        restart: unless-stopped
+        networks:
+            - learnagement_back_${INSTANCE_NAME}
+        volumes:
+            - learnagement_ollama_models_${INSTANCE_NAME}:/root/.ollama
+        healthcheck:
+            test: ["CMD", "ollama", "list"]
+            interval: 5s
+            timeout: 10s
+            retries: 20
+
+    ollama_init_${INSTANCE_NAME}:
+        container_name: learnagement_ollama_init_${INSTANCE_NAME}
+        image: ollama/ollama:latest
+        profiles: ["local-llm"]
+        restart: "no"
+        networks:
+            - learnagement_back_${INSTANCE_NAME}
+        environment:
+            - OLLAMA_HOST=http://ollama_${INSTANCE_NAME}:11434
+            - LLM_MODEL=${LLM_MODEL}
+            - LLM_EMBED_MODEL=${LLM_EMBED_MODEL}
+        entrypoint: ["/bin/sh", "-c"]
+        command:
+            - |
+              for m in "$$LLM_MODEL" "$$LLM_EMBED_MODEL"; do
+                if ollama show "$$m" > /dev/null 2>&1; then
+                  echo "Modèle $$m déjà installé."
+                else
+                  echo "Téléchargement de $$m..."
+                  ollama pull "$$m" || exit 1
+                fi
+              done
+              echo "LLM prêt."
+        depends_on:
+            ollama_${INSTANCE_NAME}:
+                condition: service_healthy
+
+    ai_service_${INSTANCE_NAME}:
+        container_name: learnagement_ai_service_${INSTANCE_NAME}
+        build: ./ai_service/
+        restart: no
+        networks:
+            - learnagement_back_${INSTANCE_NAME}
+            - learnagement_front_${INSTANCE_NAME}
+        ports:
+            - ${AI_SERVICE_PORT}:${AI_SERVICE_DOCKER_PORT}
+        environment:
+            - INSTANCE_NAME=${INSTANCE_NAME}
+            - ENV=${ENV}
+        volumes:
+            - ../ai_service/:/app/
+            - ../${SSL_INTERNAL_DIR}:${DOCKER_SSL_INTERNAL_DIR}:ro
+        depends_on:
+            backend_python_${INSTANCE_NAME}:
+                condition: service_healthy
+            ollama_init_${INSTANCE_NAME}:
+                condition: service_completed_successfully
+                required: false
+        healthcheck:
+            test: ["CMD", "curl", "-fk", "http://127.0.0.1:8000/health"]
+            interval: 5s
+            timeout: 5s
+            retries: 55
 volumes:
     learnagement_persistent_db_${INSTANCE_NAME}:
+    learnagement_ollama_models_${INSTANCE_NAME}:
 networks:
     # network to access to fronts (only fronts and backends on this network)
     learnagement_front_${INSTANCE_NAME}:
@@ -135,4 +205,3 @@ networks:
     learnagement_back_${INSTANCE_NAME}:
         name: learnagement_back_${INSTANCE_NAME}
         driver: bridge
-    

@@ -3,7 +3,10 @@ import sys
 
 from dotenv import load_dotenv
 import os
-from warnings import deprecated
+try:
+    from warnings import deprecated  # Python >= 3.13
+except ImportError:
+    from typing_extensions import deprecated  # Python 3.12 (image Docker)
 import pandas as pd
 import requests
 import io

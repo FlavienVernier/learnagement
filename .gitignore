@@ -19,6 +19,7 @@ __pycache__
 
 # private files that contain password, NEVER PUT IN ON GIT (must be replaced by .env)
 docker/docker-compose.yml
+docker/docker-compose.gpu.yml
 certs/
 *.pem
 *.key
