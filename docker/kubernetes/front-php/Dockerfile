@@ -4,6 +4,19 @@ FROM php:8.5-apache AS php-base
 # curl, dom, simplexml et xml sont déjà inclus dans l'image officielle php:8.5 ; seul mysqli manque
 RUN docker-php-ext-install mysqli
 
+# Sessions partagées entre plusieurs Pods PHP : extension phpredis + sessions rangées dans le Service Kubernetes "redis"
+# (kubernetes/base/redis.yaml). Le code PHP n'est pas modifié : session_start() utilise simplement ce réglage.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends $PHPIZE_DEPS \
+    && pecl install redis \
+    && docker-php-ext-enable redis \
+    && apt-get purge -y --auto-remove $PHPIZE_DEPS \
+    && rm -rf /var/lib/apt/lists/* /tmp/pear \
+    && printf '%s\n' \
+        'session.save_handler = redis' \
+        'session.save_path = "tcp://redis:6379?prefix=learnagement_sess:"' \
+        > /usr/local/etc/php/conf.d/zz-session-redis.ini
+
 FROM php-base AS dependencies
 
 RUN apt-get update \

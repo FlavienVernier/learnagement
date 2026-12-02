@@ -6,6 +6,7 @@ resources:
   - namespace.yaml
   - configmap.yaml
   - mysql.yaml
+  - redis.yaml
   - backend.yaml
   - interfaces.yaml
   - networkpolicy.yaml
