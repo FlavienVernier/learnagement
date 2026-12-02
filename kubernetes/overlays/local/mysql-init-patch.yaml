@@ -1,6 +1,6 @@
 # Purpose: local test only. Mount the SQL init scripts (schema + test data) into MySQL, like the Docker Compose
 # bind mount ../db/docker-entrypoint-initdb.d. The ConfigMap "learnagement-mysql-init" is created by test-local.ps1
-# from db/sql/*.sql and db/data/*.sql. MySQL only runs these scripts when its data volume is EMPTY (first start).
+# from db/sql/*.sql (schema) and db/freeData/small_set/*.sql (versioned test data, overridable with -DataDir). MySQL only runs these scripts when its data volume is EMPTY (first start).
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

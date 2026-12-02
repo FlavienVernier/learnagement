@@ -1,0 +1,14 @@
+# Purpose: local test only. Public URL of Next.js as seen by the browser (through the Gateway listener 43000),
+# required by next-auth in production mode (otherwise warning NEXTAUTH_URL and possibly wrong redirects).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: front-nextjs
+spec:
+  template:
+    spec:
+      containers:
+        - name: front-nextjs
+          env:
+            - name: NEXTAUTH_URL
+              value: http://localhost:43000

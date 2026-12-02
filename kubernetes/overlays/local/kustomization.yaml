@@ -1,8 +1,10 @@
 # Purpose: local test overlay. Reuses kubernetes/base unchanged and swaps the placeholder image tags for locally built images.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+namespace: learnagement
 resources:
   - ../../base
+  - gateway.yaml
 images:
   - name: learnagement/backend-k8s
     newTag: ci-local
@@ -14,3 +16,4 @@ images:
     newTag: ci-local
 patches:
   - path: mysql-init-patch.yaml
+  - path: nextjs-url-patch.yaml

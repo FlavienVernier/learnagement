@@ -164,6 +164,14 @@ spec:
                 secretKeyRef:
                   name: learnagement-auth-secrets
                   key: JWT_SIGNING_KEY
+            # next-auth middleware (withAuth in front_NextJS/middleware.ts) reads NEXTAUTH_SECRET, not JWT_SIGNING_KEY.
+            # Same value as JWT_SIGNING_KEY, used by the NextAuth route to sign the session: both must match.
+            # Without it, a production build answers "Server error" ([next-auth][error][NO_SECRET]).
+            - name: NEXTAUTH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: learnagement-auth-secrets
+                  key: JWT_SIGNING_KEY
           startupProbe:
             httpGet:
               path: /health

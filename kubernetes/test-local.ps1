@@ -2,7 +2,12 @@
 # Usage (PowerShell, from the repository root):  .\kubernetes\test-local.ps1
 # Options: -SkipBuild  reuse images already built.
 # WARNING: local test only. Values below are throwaway; never use them anywhere real.
-param([switch]$SkipBuild)
+# Options: -DataDir    folder of test data SQL scripts (default: db/freeData/small_set, versioned in git,
+#                      so everybody gets the same data; it includes V0.3.9 which fills "login" from "mail").
+param(
+    [switch]$SkipBuild,
+    [string]$DataDir = "db/freeData/small_set"
+)
 
 $ErrorActionPreference = "Stop"
 $Namespace = "learnagement"
@@ -48,6 +53,23 @@ if ($context -like "kind-*") {
     Write-Host "Context '$context': locally built images are normally visible directly, nothing to load."
 }
 
+# --- 2b. Gateway controller (public entry point) ------------------------------
+Step "2b. Install Envoy Gateway (Gateway API controller) if missing"
+$EnvoyGatewayVersion = "v1.10.0"
+# "NotFound" is written to stderr: do not let $ErrorActionPreference=Stop turn it into a fatal error.
+$ErrorActionPreference = "Continue"
+kubectl get deployment envoy-gateway -n envoy-gateway-system *> $null
+$envoyMissing = ($LASTEXITCODE -ne 0)
+$ErrorActionPreference = "Stop"
+if ($envoyMissing) {
+    Write-Host "Installing Envoy Gateway $EnvoyGatewayVersion (downloaded from GitHub)..."
+    Exec kubectl apply --server-side -f "https://github.com/envoyproxy/gateway/releases/download/$EnvoyGatewayVersion/install.yaml"
+} else {
+    Write-Host "Envoy Gateway already installed."
+}
+Exec kubectl wait --timeout=5m -n envoy-gateway-system deployment/envoy-gateway --for=condition=Available
+Exec kubectl apply -f kubernetes/overlays/local/envoy-gatewayclass.yaml
+
 # --- 3. Namespace + throwaway secrets ---------------------------------------
 Step "3. Create namespace, secrets and config (test values)"
 kubectl create namespace $Namespace --dry-run=client -o yaml | kubectl apply -f -
@@ -70,8 +92,8 @@ if ($LASTEXITCODE -ne 0) { throw "auth secret failed" }
 kubectl -n $Namespace create configmap learnagement-app-config `
     --from-literal=SESSION_TIMEOUT=3600 `
     --from-literal=INSTANCE_URL=localhost `
-    --from-literal=FRONT_PHP_PORT=8080 `
-    --from-literal=FRONT_NEXTAUTH_PORT=3000 `
+    --from-literal=FRONT_PHP_PORT=40080 `
+    --from-literal=FRONT_NEXTAUTH_PORT=43000 `
     --dry-run=client -o yaml | kubectl apply -f -
 if ($LASTEXITCODE -ne 0) { throw "app config failed" }
 
@@ -79,12 +101,16 @@ if ($LASTEXITCODE -ne 0) { throw "app config failed" }
 # No database credentials here on purpose: PHP only talks to the Backend.
 $phpEnv = Join-Path $env:TEMP "learnagement-php.env"
 @"
+ENV=dev
 INSTANCE_PROTOCOL=http
 FRONT_PHP_PROTOCOL=http
 INSTANCE_URL=localhost
 BACKEND_PYTHON_DOCKER_URL=backend
 BACKEND_PYTHON_DOCKER_PORT=4000
 BACKEND_PYTHON_PORT=4000
+FRONT_PHP_PORT=40080
+FRONT_NEXTAUTH_PORT=43000
+FRONT_DASH_PORT=48050
 JWT_SIGNING_KEY=$jwtKey
 CAS_MOCK_ENABLED=true
 CAS_HOST=http://cas.invalid
@@ -98,13 +124,16 @@ kubectl -n $Namespace create secret generic learnagement-php-runtime `
 if ($LASTEXITCODE -ne 0) { throw "php runtime secret failed" }
 Remove-Item $phpEnv -Force
 
-# MySQL init scripts (same sources as the Docker Compose stack: db/sql = schema, db/data = optional test data).
+# MySQL init scripts: db/sql = schema, $DataDir = test data (default: the versioned db/freeData/small_set,
+# NOT the local, git-ignored db/data used by Docker Compose, which may be outdated on each machine).
 # MySQL runs them in alphabetical order, only when its data volume is empty.
 # Server-side apply: the ConfigMap (~450 KB) is too large for the client-side "last-applied" annotation (256 KB).
 $sqlFiles = @(Get-ChildItem db/sql -Filter *.sql -File)
-if (Test-Path db/data) { $sqlFiles += @(Get-ChildItem db/data -Filter *.sql -File) }
 if ($sqlFiles.Count -eq 0) { throw "No SQL init script found in db/sql" }
-Write-Host "MySQL init scripts: $($sqlFiles.Count) files"
+if (-not (Test-Path $DataDir)) { throw "Test data folder not found: $DataDir" }
+$dataFiles = @(Get-ChildItem $DataDir -Filter *.sql -File)
+$sqlFiles += $dataFiles
+Write-Host "MySQL init scripts: $($sqlFiles.Count) files (schema: db/sql, test data: $DataDir -> $($dataFiles.Count) files)"
 $fromFileArgs = $sqlFiles | ForEach-Object { "--from-file=$($_.Name)=$($_.FullName)" }
 kubectl -n $Namespace create configmap learnagement-mysql-init @fromFileArgs --dry-run=client -o yaml |
     kubectl apply --server-side --force-conflicts -f -
@@ -126,11 +155,16 @@ Write-Host @"
 
 Next steps (manual):
   - If a Pod is not Running:  kubectl -n $Namespace describe pod <name>   and   kubectl -n $Namespace logs <name>
-  - The database is initialised from db/sql + db/data on the FIRST start only (empty volume).
+  - The database is initialised from db/sql + $DataDir on the FIRST start only (empty volume).
+    Test accounts log in with their e-mail address as login.
     To reload it from scratch:  kubectl delete namespace $Namespace   then run this script again.
-  - Nothing is exposed outside the cluster. In separate terminals:
-      kubectl -n $Namespace port-forward svc/backend 4000:4000
-      (same for the PHP, Next.js and Dash Services, see: kubectl -n $Namespace get svc)
-  - Then:  python tests/integration/smoke_services.py --backend http://localhost:4000 --php ... --next ... --dash ...
+  - Open the app through the Gateway (stop the Docker Compose stack first: same ports):
+      PHP     http://localhost:40080
+      Next.js http://localhost:43000
+      Dash    http://localhost:48050
+    Gateway status:  kubectl -n $Namespace get gateway,httproute
+  - The Backend stays internal. To test it directly:  kubectl -n $Namespace port-forward svc/backend 4000:4000
+  - Then:  python tests/integration/smoke_services.py --backend http://localhost:4000 --php http://localhost:40080 --next http://localhost:43000 --dash http://localhost:48050
   - Clean up everything:  kubectl delete namespace $Namespace
+    (Envoy Gateway stays installed; remove it with:  kubectl delete namespace envoy-gateway-system)
 "@

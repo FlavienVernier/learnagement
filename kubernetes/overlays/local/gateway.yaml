@@ -1,0 +1,71 @@
+# Purpose: local test only. Single public entry point (Gateway API, implemented by Envoy Gateway).
+# The three interfaces link to each other by PORT on the same host (see front_PHP/views/dashboard/nextjs.php,
+# python.php and front_DashPlotly/main.py), so the Gateway opens one listener per interface, with the same
+# ports as the Docker Compose DEV stack. Each route load-balances across all the Pods behind its Service.
+#   http://localhost:40080 -> front-php     (Service port 80)
+#   http://localhost:43000 -> front-nextjs  (Service port 3000)
+#   http://localhost:48050 -> front-dash    (Service port 8050)
+# The GatewayClass "eg" is cluster-wide and created by test-local.ps1 (envoy-gatewayclass.yaml).
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: learnagement
+  labels:
+    app.kubernetes.io/part-of: learnagement
+spec:
+  gatewayClassName: eg
+  listeners:
+    - name: php
+      protocol: HTTP
+      port: 40080
+    - name: nextjs
+      protocol: HTTP
+      port: 43000
+    - name: dash
+      protocol: HTTP
+      port: 48050
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: front-php
+  labels:
+    app.kubernetes.io/part-of: learnagement
+spec:
+  parentRefs:
+    - name: learnagement
+      sectionName: php
+  rules:
+    - backendRefs:
+        - name: front-php
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: front-nextjs
+  labels:
+    app.kubernetes.io/part-of: learnagement
+spec:
+  parentRefs:
+    - name: learnagement
+      sectionName: nextjs
+  rules:
+    - backendRefs:
+        - name: front-nextjs
+          port: 3000
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: front-dash
+  labels:
+    app.kubernetes.io/part-of: learnagement
+spec:
+  parentRefs:
+    - name: learnagement
+      sectionName: dash
+  rules:
+    - backendRefs:
+        - name: front-dash
+          port: 8050
