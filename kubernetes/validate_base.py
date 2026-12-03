@@ -15,6 +15,34 @@ EXPECTED_UIDS = {
     "front-php": 33,
     "front-nextjs": 1000,
     "front-dash": 10001,
+    # Added for multi-replica support (Redis sessions, one-shot DB init Job, Backend init wait).
+    "redis": 999,
+    "backend-init": 10001,
+    "wait-for-database": 10001,
+}
+# Containers whose group differs from their user (official redis image: user 999, group 1000).
+EXPECTED_GIDS = {"redis": 1000}
+# Exact inventory rendered by kubernetes/base: any addition/removal must be reflected here on purpose.
+EXPECTED_RESOURCES = {
+    ("Namespace", "learnagement"),
+    ("ConfigMap", "learnagement-network-config"),
+    ("Service", "mysql"),
+    ("StatefulSet", "mysql"),
+    ("Service", "redis"),
+    ("Deployment", "redis"),
+    ("Service", "backend"),
+    ("Deployment", "backend"),
+    ("Job", "backend-init"),
+    ("Service", "front-php"),
+    ("Deployment", "front-php"),
+    ("Service", "front-nextjs"),
+    ("Deployment", "front-nextjs"),
+    ("Service", "front-dash"),
+    ("Deployment", "front-dash"),
+    ("NetworkPolicy", "mysql-ingress"),
+    ("NetworkPolicy", "redis-ingress"),
+    ("NetworkPolicy", "backend-ingress"),
+    ("NetworkPolicy", "backend-egress"),
 }
 IMAGE_CONTRACTS = {
     "backend": ("backend", 4000, "USER 10001:10001", 'CMD ["python", "app.py"]'),
@@ -54,6 +82,11 @@ def pod_labels(workload: dict[str, Any]) -> dict[str, str]:
     return workload["spec"]["template"]["metadata"]["labels"]
 
 
+def all_containers(workload: dict[str, Any]) -> list[dict[str, Any]]:
+    pod_spec = workload["spec"]["template"]["spec"]
+    return pod_spec.get("initContainers", []) + pod_spec["containers"]
+
+
 def policy_allows(
     policy: dict[str, Any], source_name: str, protocol: str, port: int
 ) -> bool:
@@ -82,12 +115,17 @@ def main() -> None:
         text=True,
     )
     resources = [item for item in yaml.safe_load_all(rendered.stdout) if item]
-    require(len(resources) == 15, f"expected 15 rendered resources, got {len(resources)}")
-
     by_key = {(item["kind"], item["metadata"]["name"]): item for item in resources}
     require(len(by_key) == len(resources), "duplicate resource kind/name")
+    rendered_keys = set(by_key)
+    require(
+        rendered_keys == EXPECTED_RESOURCES,
+        f"rendered resources differ from the expected inventory: "
+        f"missing {sorted(EXPECTED_RESOURCES - rendered_keys)}, "
+        f"unexpected {sorted(rendered_keys - EXPECTED_RESOURCES)}",
+    )
     workloads = [
-        item for item in resources if item["kind"] in {"Deployment", "StatefulSet"}
+        item for item in resources if item["kind"] in {"Deployment", "StatefulSet", "Job"}
     ]
 
     for service in (item for item in resources if item["kind"] == "Service"):
@@ -124,7 +162,7 @@ def main() -> None:
 
     for workload in workloads:
         pod_spec = workload["spec"]["template"]["spec"]
-        for container in pod_spec["containers"]:
+        for container in all_containers(workload):
             for probe_name in ("startupProbe", "readinessProbe", "livenessProbe"):
                 probe = container.get(probe_name)
                 if probe and "httpGet" in probe:
@@ -147,7 +185,7 @@ def main() -> None:
                     f"{container['name']}: unexpected runAsUser",
                 )
                 require(
-                    security.get("runAsGroup") == expected_uid,
+                    security.get("runAsGroup") == EXPECTED_GIDS.get(container["name"], expected_uid),
                     f"{container['name']}: unexpected runAsGroup",
                 )
                 require(
@@ -180,6 +218,52 @@ def main() -> None:
         "Backend startup/liveness must continue to use /health",
     )
 
+    # Multi-replica Backend: the API Pods only start Uvicorn; the DB views are created once by the Job.
+    backend_spec = by_key[("Deployment", "backend")]["spec"]["template"]["spec"]
+    require(
+        backend.get("command", [])[:2] == ["uvicorn", "app:app"],
+        "Backend Deployment must start only the API (uvicorn app:app), not app.py __main__ which runs init.init()",
+    )
+    init_wait = next(
+        (item for item in backend_spec.get("initContainers", []) if item["name"] == "wait-for-database"),
+        None,
+    )
+    require(init_wait is not None, "Backend must wait for MySQL and the backend-init Job (initContainer wait-for-database)")
+    require(
+        "ExplicitSecondaryKs" in init_wait["command"][-1],
+        "Backend initContainer must wait for the ExplicitSecondaryKs_* views created by the Job",
+    )
+    init_job = by_key[("Job", "backend-init")]["spec"]
+    init_job_container = init_job["template"]["spec"]["containers"][0]
+    require(
+        init_job_container.get("command") == ["python", "init.py"],
+        "backend-init Job must run python init.py",
+    )
+    require(
+        init_job["template"]["spec"].get("restartPolicy") == "OnFailure"
+        and init_job.get("backoffLimit", 0) > 0,
+        "backend-init Job must retry while MySQL is not ready",
+    )
+
+    # Shared PHP sessions: Redis reachable from PHP only, memory-only, read-only root filesystem.
+    redis = by_key[("Deployment", "redis")]["spec"]["template"]["spec"]["containers"][0]
+    require(
+        redis["image"].startswith("redis:") and not redis["image"].endswith(":latest"),
+        "Redis image must use an explicit version tag",
+    )
+    require(
+        redis.get("securityContext", {}).get("readOnlyRootFilesystem") is True,
+        "Redis must run with a read-only root filesystem",
+    )
+    require(
+        "--appendonly" in redis.get("args", []) and "--maxmemory" in redis.get("args", []),
+        "Redis must stay memory-only with a bounded memory",
+    )
+    require(
+        "resources" in redis and "limits" in redis["resources"],
+        "Redis must declare resource limits",
+    )
+
     network_config = by_key[("ConfigMap", "learnagement-network-config")]["data"]
     require(
         network_config.get("MYSQL_SERVER") == "mysql"
@@ -194,7 +278,7 @@ def main() -> None:
 
     external_refs: set[tuple[str, str]] = set()
     for workload in workloads:
-        for container in workload["spec"]["template"]["spec"]["containers"]:
+        for container in all_containers(workload):
             for variable in container.get("env", []):
                 for source_kind in ("secretKeyRef", "configMapKeyRef"):
                     source = variable.get("valueFrom", {}).get(source_kind)
@@ -264,6 +348,22 @@ def main() -> None:
         policy_allows(mysql_ingress, "backend", "TCP", 3306),
         "MySQL ingress must allow Backend TCP/3306",
     )
+    require(
+        policy_allows(mysql_ingress, "backend-init", "TCP", 3306),
+        "MySQL ingress must allow the backend-init Job TCP/3306",
+    )
+    redis_ingress = by_key.get(("NetworkPolicy", "redis-ingress"))
+    require(redis_ingress is not None, "Redis ingress policy is missing")
+    require(
+        policy_allows(redis_ingress, "front-php", "TCP", 6379),
+        "Redis ingress must allow front-php TCP/6379",
+    )
+    redis_sources = {
+        source.get("podSelector", {}).get("matchLabels", {}).get("app.kubernetes.io/name")
+        for rule in redis_ingress["spec"].get("ingress", [])
+        for source in rule.get("from", [])
+    }
+    require(redis_sources == {"front-php"}, "Redis ingress must allow front-php only")
     for frontend in ("front-php", "front-nextjs", "front-dash"):
         require(
             policy_allows(backend_ingress, frontend, "TCP", 4000),
@@ -363,6 +463,11 @@ def main() -> None:
             container["image"] == f"{repository}:REPLACE_WITH_BUILT_IMAGE",
             f"{name}: image must remain an explicit pre-release placeholder",
         )
+        for init_container in deployment["spec"]["template"]["spec"].get("initContainers", []):
+            require(
+                init_container["image"] == container["image"],
+                f"{name}: initContainer {init_container['name']} must use the same image as the main container",
+            )
         for probe_name in ("startupProbe", "readinessProbe", "livenessProbe"):
             probe = container.get(probe_name, {}).get("httpGet")
             if probe is not None:
@@ -370,6 +475,10 @@ def main() -> None:
                     probe.get("path") == "/health",
                     f"{name} {probe_name}: expected the application /health endpoint",
                 )
+    require(
+        init_job_container["image"] == f"{IMAGE_REPOSITORIES['backend']}:REPLACE_WITH_BUILT_IMAGE",
+        "backend-init Job must use the Backend image placeholder (same code as the API)",
+    )
     require(not any(item["kind"] == "Secret" for item in resources), "secret data must remain external")
     for name in ("backend", "front-php", "front-nextjs", "front-dash"):
         require(
@@ -395,6 +504,12 @@ def main() -> None:
                     for extension in ("curl", "dom", "mysqli", "simplexml")
                 ),
                 "front-php: Dockerfile must install the Composer/runtime PHP extensions",
+            )
+            require(
+                "pecl install redis" in dockerfile_text
+                and "session.save_handler = redis" in dockerfile_text
+                and "tcp://redis:6379" in dockerfile_text,
+                "front-php: Dockerfile must store PHP sessions in the shared Redis Service",
             )
         container = by_key[("Deployment", name)]["spec"]["template"]["spec"]["containers"][0]
         require(
@@ -433,9 +548,13 @@ def main() -> None:
     )
 
     print(
-        "PASS: 15 resources; Service selectors/ports, HTTP probes, Backend MySQL "
+        f"PASS: {len(resources)} resources (exact inventory); Service selectors/ports, HTTP probes, Backend MySQL "
         "readiness, NetworkPolicy selectors, application security contexts, "
         "external Secrets, image placeholders, and rollout gates verified."
+    )
+    print(
+        "PASS: Backend starts uvicorn only and waits for the views; backend-init Job runs init.py once; "
+        "Redis sessions reachable from front-php only."
     )
     print("PASS: Backend egress allows only MySQL TCP/3306 and DNS TCP/UDP 53.")
     print("NOTE: PHP, Next.js and Dash egress remain open pending endpoint inventory.")

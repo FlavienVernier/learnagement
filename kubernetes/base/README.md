@@ -1,174 +1,145 @@
-# Learnagement Kubernetes base (préliminaire)
+# Learnagement Kubernetes base
 
-> Objectif : expliquer les ressources Kustomize, la configuration externe attendue et les limites du socle non déployé.
+> Ressources Kustomize communes à tous les environnements (local, futur cluster partagé ou production).
+> Vue d'ensemble et démarrage rapide : [`kubernetes/README.md`](../README.md).
 
-Ce Kustomize base matérialise les ressources et frontières réseau ciblées. Il
-n'est pas prêt à être déployé. Dans le checkout de livraison courant, aucune
-image n'a été construite ou publiée; les quatre images applicatives restent
-explicitement des placeholders. Les images de production et les
-configurations/Secrets externes restent à fournir.
-Il n'existe pas encore d'Ingress ni de classe de stockage confirmée.
+Ce dossier ne contient **que ce qui est valable partout**. Ce qui dépend de l'environnement (tags d'images, données
+de test, porte d'entrée, URL publiques) est ajouté par un overlay, par exemple [`overlays/local`](../overlays/local/README.md).
 
-## Rendu statique
-
-Depuis la racine du dépôt :
-
-```powershell
-kubectl kustomize kubernetes/base
-python kubernetes/validate_base.py
-```
-
-Cette commande ne contacte pas un cluster et ne crée aucune ressource. Ne pas
-utiliser `kubectl apply` avec ce dossier. Le validateur structurel requiert
-PyYAML; si le module manque dans l'environnement Python sélectionné, installez
-la dépendance isolée avec
-`python -m pip install -r kubernetes/requirements-validation.txt`.
-Il vérifie également la cohérence statique entre le port, l'utilisateur et la
-commande de chaque Dockerfile Kubernetes et son Deployment; cela ne remplace
-pas un build ni un smoke-test d'image.
-
-Dans le checkout de livraison, le 17 novembre 2026, `kubectl kustomize
-kubernetes/base` et `python -B kubernetes/validate_base.py` ont réussi :
-15 ressources rendues et contrats statiques vérifiés. Aucun cluster ni
-`kubectl apply` n'a été utilisé.
+- Les images utilisent le tag fictif `REPLACE_WITH_BUILT_IMAGE` : chaque overlay le remplace (`ci-local` en local).
+- Les Secrets et la ConfigMap d'environnement ne sont **pas** versionnés : ils sont fournis par l'environnement
+  (voir [Configurations et Secrets à fournir](#configurations-et-secrets-à-fournir)).
 
 ## Ressources
 
-- `Namespace/learnagement` isole les noms et ressources Kubernetes de ce socle.
-- `learnagement-network-config` contient uniquement les adresses de services
-  et valeurs de transport interne confirmées par le code.
-- `backend.yaml` fournit un Service ClusterIP et un Deployment Backend. Son
-  image est un placeholder à remplacer après validation et publication
-  approuvée.
-- `interfaces.yaml` fournit les Services/Deployments PHP, Next.js et Dash.
-  Les trois images restent des placeholders jusqu'à la validation et la
-  publication approuvée de leurs images.
-- `mysql.yaml` fournit un Service interne et un StatefulSet MySQL avec un PVC
-  de 10 Gi provisoire, rétention PVC sur scale/delete, et mise à jour manuelle
-  `OnDelete`.
-- `networkpolicy.yaml` restreint l'ingress MySQL au Backend et l'ingress
-  Backend aux trois interfaces. L'egress Backend est limitée au Service MySQL
-  en TCP/3306 et aux requêtes DNS TCP/UDP 53. L'egress des trois frontends
-  reste ouverte : PHP valide des tickets CAS externes et Dash contacte le
-  service IA non inclus dans ce socle; leurs destinations exactes ne sont pas
-  encore déclarées. L'application des politiques dépend d'un CNI compatible.
-- phpMyAdmin, le service IA et Ollama ne sont pas inclus : ils restent
-  optionnels et nécessitent une décision d'exposition/authentification.
+| Fichier | Ressources | Rôle |
+|---|---|---|
+| `namespace.yaml` | `Namespace/learnagement` | isole les ressources |
+| `configmap.yaml` | `learnagement-network-config` | adresses internes des services (MySQL, backend), `ENV`, protocole |
+| `mysql.yaml` | Service + StatefulSet `mysql` | MySQL 8.4, 1 copie, PVC 10 Gi, mise à jour manuelle `OnDelete` |
+| `redis.yaml` | Service + Deployment `redis` | sessions PHP partagées entre les copies de PHP |
+| `backend.yaml` | Service + Deployment `backend` | API FastAPI ; lance seulement l'API et attend que la base soit prête |
+| `backend-init-job.yaml` | Job `backend-init` | crée les vues SQL `ExplicitSecondaryKs_*` une seule fois par déploiement |
+| `interfaces.yaml` | Services + Deployments `front-php`, `front-nextjs`, `front-dash` | les 3 interfaces web |
+| `networkpolicy.yaml` | 4 NetworkPolicy | qui a le droit de parler à qui |
+| `kustomization.yaml` | — | liste les fichiers ci-dessus |
 
-Le Backend utilise `/health` pour startup/liveness et une readiness distincte
-qui vérifie la résolution DNS et l'ouverture TCP vers `MYSQL_SERVER:MYSQL_PORT`.
-Une panne de MySQL retire donc le Backend des endpoints Ready sans provoquer
-son redémarrage par la liveness. Ce contrôle TCP ne valide ni les identifiants
-applicatifs, ni les permissions, ni le schéma ou les vues. Les probes MySQL
-reprennent `mysqladmin ping`; elles ne valident pas les identifiants
-applicatifs.
+Le rendu contient **19 ressources**. Pour le vérifier sans cluster :
 
-Les quatre images applicatives sont déclarées non-root, sans privilèges
-d'élévation et sans capabilities Linux, avec le profil seccomp
-`RuntimeDefault`. MySQL conserve le comportement de l'image officielle et
-n'est pas forcé sous un UID non-root.
+```powershell
+kubectl kustomize kubernetes/base                 # affiche le YAML final
+python kubernetes/validate_base.py                # contrôle statique (voir plus bas)
+```
 
-Dash ne reçoit pas de volume `/data`: le code inspecté ne fait qu'essayer de
-lire `/data/data_reseau_polytech.json`, tolère son absence et ne contient pas
-d'écriture vers ce chemin. Ce fichier est absent du checkout de livraison et
-du contexte d'image; la fonctionnalité de données associée n'est donc pas
-alimentée. Ne pas créer de PVC avant qu'un propriétaire fournisse la donnée et
-confirme un besoin de persistance.
+## Backend et Job `backend-init`
 
-Les Deployments conservent actuellement la stratégie `Recreate`: un
-remplacement provoque une indisponibilité pendant le rollout. Une stratégie
-`RollingUpdate` n'est pas activée sans mesures de capacité et validation de
-compatibilité des versions Backend/DB. MySQL reste en StatefulSet à une
-réplique avec stratégie `OnDelete`; un rolling update de DB ne fournit pas de
-haute disponibilité et n'est pas automatique.
+`backend_python/app.py`, lancé par `python app.py`, exécute d'abord `init.init()` puis démarre Uvicorn.
+`init.init()` fait des `CREATE OR REPLACE VIEW ExplicitSecondaryKs_*` (39 vues avec les données de test). Si chaque
+copie du backend le faisait, plusieurs copies réécriraient les mêmes vues en même temps. Le `base` sépare donc les
+deux, **sans modifier le code de l'application** :
 
-Ordre opérationnel recommandé (sans équivaloir à un `kubectl apply`) :
-fournir d'abord les Secrets/ConfigMaps et confirmer StorageClass/PVC, attendre
-MySQL Ready, puis Backend Ready, et enfin déployer/valider les interfaces.
-Un changement MySQL ou de schéma doit être planifié et approuvé séparément;
-aucun ordre de création YAML ne garantit une migration rétrocompatible.
+- **Job `backend-init`** : lance `python init.py` une fois.
+  - `restartPolicy: OnFailure` et `backoffLimit: 10` : il réessaie tant que MySQL n'est pas prêt.
+  - `ttlSecondsAfterFinished: 3600` : le Job terminé est supprimé au bout d'une heure.
+  - Un Job terminé ne se relance pas avec `kubectl apply` : l'outil de déploiement doit le **supprimer avant chaque
+    `apply`** (c'est ce que fait `test-local.ps1`).
+- **Deployment `backend`** :
+  - commande `uvicorn app:app --host 0.0.0.0 --port 4000` : le bloc `__main__` de `app.py` n'est pas exécuté, donc
+    ni `init.init()` ni la branche TLS (le TLS relève de la porte d'entrée) ;
+  - initContainer `wait-for-database` : se connecte à MySQL avec le compte applicatif et attend que le nombre de vues
+    `ExplicitSecondaryKs_*` soit non nul et **identique sur deux contrôles à 5 s d'intervalle** (le Job a fini) ;
+  - probes : `/health` pour startup et liveness ; readiness = connexion TCP vers MySQL. Une panne de MySQL retire le
+    backend du trafic sans le redémarrer.
 
-Les requests/limits totalisent environ 800m CPU et 1664 Mi mémoire demandés,
-pour des limites cumulées de 4 CPU et 5 Gi; ces valeurs ne sont pas issues de
-mesures et ne décrivent pas la capacité libre du cluster cible. Un `maxSurge: 1`
-ajouterait encore la demande du Pod remplacé. Les commandes de build et leur
-état sont décrits dans
-[`docker/kubernetes/README.md`](../../docker/kubernetes/README.md).
-Les gates opérationnels avant un premier déploiement sont suivis dans la
-[`checklist Kubernetes`](../../docs/kubernetes-deployment-checklist.md).
+## Redis : sessions PHP partagées
 
-## Configurations et Secrets externes obligatoires
+PHP garde la session de l'utilisateur côté serveur. Avec plusieurs copies de `front-php`, une requête peut arriver
+sur une autre copie que la précédente : la session doit donc être lisible par toutes les copies.
 
-Aucune donnée secrète n'est versionnée ici. Avant tout essai de déploiement,
-fournir dans le namespace `learnagement` :
+- L'image PHP Kubernetes (`docker/kubernetes/front-php/Dockerfile`) installe `phpredis` et règle
+  `session.save_handler = redis` et `session.save_path = tcp://redis:6379?prefix=learnagement_sess:`.
+  Le code PHP n'est pas modifié : `front_PHP/utils/session.php` appelle simplement `session_start()`.
+- Redis `7.4-alpine` : en mémoire uniquement (`--save ""`, `--appendonly no`), `--maxmemory 100mb`,
+  `--maxmemory-policy volatile-lru`, utilisateur 999, système de fichiers en lecture seule.
+- Un redémarrage de Redis déconnecte les utilisateurs. La durée de vie d'une session est celle de PHP
+  (`session.gc_maxlifetime`, 1440 s).
 
-1. Secret `learnagement-database-credentials` avec les clés
-   `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD` et `MYSQL_ROOT_PASSWORD`.
-   Le Backend reçoit les deux clés de compte et de base sous les noms de
-   variables réellement attendus (`MYSQL_USER_LOGIN`, `MYSQL_USER_PASSWORD`,
-   `MYSQL_DB`).
-2. Secret `learnagement-auth-secrets` avec `JWT_SIGNING_KEY`; cette clé est
-   partagée par Backend, Next.js et Dash selon les usages présents dans le
-   code.
-3. ConfigMap `learnagement-app-config` avec `SESSION_TIMEOUT` et les valeurs
-   de navigation Dash `INSTANCE_URL`, `FRONT_PHP_PORT` et
-   `FRONT_NEXTAUTH_PORT`. Les valeurs autorisées/hôtes publics ne sont pas
-   fournis dans le dépôt et ne sont donc pas inventés.
-4. Secret `learnagement-php-runtime` contenant la clé fichier `.env`. Produire
-   ce fichier à partir de la configuration PHP approuvée, sans secrets DB :
-   PHP doit joindre le Backend, et ne doit pas recevoir les identifiants
-   MySQL.
+Les autres services n'ont pas besoin de Redis : le backend utilise un JWT, Next.js un cookie signé avec
+`NEXTAUTH_SECRET`, Dash un cookie Flask signé avec `JWT_SIGNING_KEY`.
 
-Ces objets sont volontairement absents du Kustomize base et doivent être
-générés par le gestionnaire de secrets/configuration de l'environnement cible.
+## Interfaces
 
-## Blocages avant déploiement
+| Interface | Port conteneur | Utilisateur | Configuration reçue |
+|---|---:|---|---|
+| PHP | 8080 | `www-data` (33) | fichier `.env` par le Secret `learnagement-php-runtime` |
+| Next.js | 3000 | `node` (1000) | `JWT_SIGNING_KEY` et `NEXTAUTH_SECRET` (même valeur, même Secret) ; `NEXTAUTH_URL` vient de l'overlay |
+| Dash | 8050 | 10001 | `SESSION_TIMEOUT`, `INSTANCE_URL`, `FRONT_PHP_PORT`, `FRONT_NEXTAUTH_PORT` |
 
-- Les configurations DEV/Compose montent le code depuis l'hôte et utilisent
-  des commandes de développement. Des Dockerfiles dédiés existent dans
-  `docker/kubernetes/`; les quatre images doivent encore être construites et
-  validées depuis le checkout de livraison. Les tags des manifests restent
-  donc des placeholders.
-- Compose définit un argument de démarrage MySQL en plus de l'image officielle;
-  ce base ne le reprend pas. Vérifier la parité de cet argument et son besoin
-  avec le propriétaire DB avant tout déploiement.
-- Le code source `backend_python/app.py` n'exécute plus `init.init()` au
-  démarrage. `backend_python/init.py --apply` peut exécuter des
-  `CREATE OR REPLACE VIEW` pour les vues `ExplicitSecondaryKs_*`; aucune
-  exécution n'a eu lieu sur DEV. Le propriétaire DB doit valider un plan de
-  migration, sauvegarde et retour arrière avant d'exécuter ce DDL.
-- Les scripts `db/docker-entrypoint-initdb.d` ne sont pas montés dans le
-  StatefulSet : les scripts d'initialisation MySQL ne sont pas un mécanisme de
-  migration pour un volume déjà initialisé.
-- Le PVC de 10 Gi suppose une StorageClass par défaut et n'est pas dimensionné
-  sur mesure. Vérifier la rétention PV effective, les sauvegardes testées et la
-  capacité avant d'appliquer.
-- Le code Dash essaie de lire `/data/data_reseau_polytech.json`, tolère le
-  fichier absent et ne contient pas d'écriture vers `/data`. Ce fichier est
-  absent du checkout et du contexte d'image; aucun volume persistant n'est
-  défini. Le propriétaire Dash doit fournir la donnée et préciser son mode de
-  distribution avant d'activer la fonctionnalité correspondante.
-- `ENV=dev` et HTTP interne correspondent au chemin d'exécution non-TLS
-  observé; ce socle ne constitue pas une configuration de production. Aucun
-  Ingress, nom DNS, TLS ou exposition publique n'est choisi.
-- Les probes ne démontrent ni les flux métier ni l'acceptation d'un compte
-  Backend. L'authentification IA et Ollama ne sont pas incluses.
-- Au contrôle du 16 novembre 2026, les conteneurs DEV Backend et Next.js
-  ont présenté une dégradation : Backend exited (255, cause non déterminée);
-  Next.js a fini par redevenir healthy après 28 min d'installation de paquets
-  et compilation à froid de `/health`. Le build Kubernetes Next.js a été
-  reporté; la mémoire libre hôte est descendue à 0,24 GiB au dernier contrôle.
-  Aucun déploiement ne doit être tenté avant la résolution Backend et la
-  validation de toutes les images.
-- Mission 06 : le build Next.js est reporté, sans tentative, avec 0,78 Gio de
-  mémoire hôte libre; le Next.js DEV actif utilisait environ 505 Mio et 81 %
-  CPU. Aucun changement de conteneur DEV n'a été fait.
-- Mission 07 : le build reste reporté. Windows avait 1,02 Gio libres;
-  Ubuntu WSL partage le même Docker Desktop avec 1,1 Gio disponibles et un
-  swap presque saturé. Les builders Buildx existants ciblent le même daemon;
-  aucun endpoint distant ou moteur standalone autorisé n'est disponible.
-  Les placeholders Next.js et Dash restent intentionnels.
+- Next.js : le middleware `front_NextJS/middleware.ts` (`withAuth`) lit `NEXTAUTH_SECRET`. Sans lui, l'image de
+  production répond « Server error » (`[next-auth][error][NO_SECRET]`).
+- Dash : `FRONT_PHP_PORT` et `FRONT_NEXTAUTH_PORT` servent aux liens vers les autres interfaces ; ce sont les
+  **ports publics** (ceux de la porte d'entrée), pas les ports internes.
+- Dash n'a pas de volume `/data` : le code essaie de lire `/data/data_reseau_polytech.json` et fonctionne sans.
+  Ce fichier n'est pas dans le dépôt.
 
-Le socle est validé statiquement uniquement. Aucun `kubectl apply`, cluster,
-volume MySQL ou conteneur DEV n'a été utilisé. Des conteneurs temporaires
-isolés ont servi aux smoke tests des images.
+Toutes les images applicatives, Redis et le Job tournent sans root, sans élévation de privilèges, sans capabilities
+Linux, avec seccomp `RuntimeDefault`. MySQL garde le comportement de l'image officielle.
+
+## Règles réseau (`networkpolicy.yaml`)
+
+| Politique | Autorise |
+|---|---|
+| `mysql-ingress` | MySQL 3306 depuis `backend` et `backend-init` |
+| `redis-ingress` | Redis 6379 depuis `front-php` uniquement |
+| `backend-ingress` | backend 4000 depuis les 3 interfaces |
+| `backend-egress` | backend vers MySQL 3306 et DNS 53 uniquement |
+
+Les interfaces peuvent sortir librement : PHP contacte le CAS externe, Dash le service IA. Ces règles ne
+fonctionnent que si le réseau du cluster (CNI) les applique ; **le Kubernetes de Docker Desktop ne les applique
+pas**.
+
+## Configurations et Secrets à fournir
+
+Aucune donnée secrète n'est versionnée. À créer dans le namespace `learnagement` avant le déploiement
+(`kubernetes/test-local.ps1` les crée avec des valeurs de test jetables) :
+
+1. Secret `learnagement-database-credentials` : `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`,
+   `MYSQL_ROOT_PASSWORD`. Le backend et le Job les reçoivent sous les noms lus par le code
+   (`MYSQL_DB`, `MYSQL_USER_LOGIN`, `MYSQL_USER_PASSWORD`).
+2. Secret `learnagement-auth-secrets` : `JWT_SIGNING_KEY` (32 caractères minimum, exigé par Dash). Utilisé par le
+   backend, Next.js (aussi comme `NEXTAUTH_SECRET`) et Dash. **Il doit être identique** à celui du `.env` PHP.
+3. ConfigMap `learnagement-app-config` : `SESSION_TIMEOUT`, `INSTANCE_URL`, `FRONT_PHP_PORT`, `FRONT_NEXTAUTH_PORT`.
+4. Secret `learnagement-php-runtime`, clé `.env` : configuration PHP **sans identifiants MySQL** (PHP ne parle
+   qu'au backend). Variables lues par le code : `ENV`, `INSTANCE_PROTOCOL`, `FRONT_PHP_PROTOCOL`, `INSTANCE_URL`,
+   `BACKEND_PYTHON_DOCKER_URL`, `BACKEND_PYTHON_DOCKER_PORT`, `BACKEND_PYTHON_PORT`, `FRONT_PHP_PORT`,
+   `FRONT_NEXTAUTH_PORT`, `FRONT_DASH_PORT`, `JWT_SIGNING_KEY`, `CAS_*`.
+
+Ordre de démarrage obtenu automatiquement : MySQL prêt → Job `backend-init` terminé → backend prêt → interfaces.
+
+## Validateur statique (`kubernetes/validate_base.py`)
+
+Il lit le rendu de `kubectl kustomize kubernetes/base` **sans contacter de cluster** et refuse le `base` si un
+contrat est cassé :
+- la liste exacte des 19 ressources (une ressource ajoutée ou supprimée doit être ajoutée au validateur) ;
+- Services ↔ Deployments (sélecteurs, ports), probes, readiness du backend vers MySQL ;
+- utilisateurs non-root, capabilities, seccomp, pour tous les conteneurs (y compris Redis, le Job, l'initContainer) ;
+- règles réseau (dont : Redis accessible par PHP seul, MySQL accessible par le Job) ;
+- commande `uvicorn app:app` du backend, initContainer `wait-for-database`, commande `python init.py` du Job ;
+- Redis : version fixée, lecture seule, mémoire bornée, limites de ressources ;
+- Secrets externes, tags fictifs `REPLACE_WITH_BUILT_IMAGE`, stratégies `Recreate`/`OnDelete` ;
+- cohérence Dockerfile ↔ manifeste (port, utilisateur, commande, sessions Redis dans l'image PHP).
+
+Dépendance : `python -m pip install -r kubernetes/requirements-validation.txt` (PyYAML). Il est aussi lancé par la
+CI (`.github/workflows/kubernetes-images.yml`).
+
+## Limites actuelles
+
+- **1 copie par Deployment** dans les manifestes. Plusieurs copies fonctionnent (PHP ×2, backend ×3 testés avec
+  `kubectl scale`) ; l'autoscaling (HPA) reste à faire.
+- Stratégie **`Recreate`** : courte coupure à chaque mise à jour.
+- MySQL : 1 copie, `OnDelete`, PVC 10 Gi sur la StorageClass par défaut ; pas de haute disponibilité ni de
+  sauvegarde automatique. L'argument de démarrage MySQL ajouté par Docker Compose n'est pas repris.
+- Les scripts SQL d'initialisation ne sont **pas** montés par `base` : l'overlay choisit les données. Ces scripts
+  ne s'exécutent que sur un volume vide ; ils ne servent pas à migrer une base existante.
+- Requests/limits non mesurées (850m CPU et 1,7 Gi demandés par les services permanents, plus 100m / 128 Mi pour le Job) : à ajuster avant l'autoscaling.
+- Pas de TLS, de nom de domaine, de phpMyAdmin, de service IA ni d'Ollama.

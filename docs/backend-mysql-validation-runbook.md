@@ -57,11 +57,12 @@ SQLAlchemy est construit paresseusement dans
 connexion réelle n'est ouverte que lorsqu'une fonction appelle
 `get_connection()` ou `get_read_connection()`.
 
-Le démarrage normal du Backend ne doit pas appeler
-[backend_python/init.py](../backend_python/init.py). Ce module initialise des
-vues secondaires uniquement avec `python init.py --apply`; cette commande ne
-doit pas être exécutée dans le premier démarrage sans autorisation du propriétaire
-des données.
+[backend_python/init.py](../backend_python/init.py) crée les vues secondaires
+`ExplicitSecondaryKs_*` (`CREATE OR REPLACE VIEW`) ; il se lance par `python init.py`.
+Lancé par `python app.py` (cas de Docker Compose), le Backend appelle `init.init()`
+avant de démarrer Uvicorn : les vues sont donc créées à chaque démarrage. Sous
+Kubernetes, le Backend est lancé par `uvicorn app:app` et les vues sont créées une
+seule fois par le Job `backend-init` (voir [`kubernetes/base/README.md`](../kubernetes/base/README.md#backend-et-job-backend-init)).
 
 L'état `/health` confirme uniquement qu'une réponse HTTP est disponible :
 [backend_python/app.py](../backend_python/app.py). Il ne vérifie ni

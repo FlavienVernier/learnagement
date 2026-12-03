@@ -72,8 +72,10 @@ Ces limites sont des faits observés, pas des résultats attendus masqués.
   déploiement ;
 - [Images Kubernetes](../docker/kubernetes/README.md) : Dockerfiles,
   conventions et limites des builds ;
-- [Base Kubernetes](../kubernetes/base/README.md) : rendu statique,
-  configuration externe et blocages.
+- [Base Kubernetes](../kubernetes/base/README.md) : ressources, configuration
+  externe et limites ;
+- [Kubernetes, vue d'ensemble](../kubernetes/README.md) : démarrage rapide,
+  architecture et déploiement local.
 
 ## 3. Architecture opérationnelle actuelle
 
@@ -266,7 +268,7 @@ environnement runtime isolé.
 | Authentification runtime | Non validée |
 | Persistance/reprise | Non validée |
 | Parcours PHP/Next.js | Tests statiques ou mocks seulement |
-| Déploiement Kubernetes | Socle statique; aucun cluster appliqué |
+| Déploiement Kubernetes | Déployé et testé sur un cluster local (Docker Desktop) ; pas de cluster partagé ni de production |
 | Service IA | Préparation documentaire seulement |
 
 La mémoire Windows limitée à 0,62 Gio lors du relevé historique était un
@@ -334,19 +336,21 @@ aucune intégration runtime PHP, Next.js, Dash, Backend ou IA complète.
 
 ## 11. Déploiement Kubernetes
 
-Le Kubernetes fourni dans `kubernetes/base/` est préliminaire :
+L'application tourne sur un cluster **local** (Docker Desktop) avec
+`kubernetes/test-local.ps1` : images construites, porte d'entrée Gateway sur les
+ports 40080 / 43000 / 48050, base initialisée avec des données de test, PHP et
+Backend à plusieurs copies (sessions PHP dans Redis, vues SQL créées une seule
+fois par le Job `backend-init`). Mode d'emploi : [`kubernetes/README.md`](../kubernetes/README.md).
 
-- aucune application n'a été déployée sur un cluster ;
-- les tags d'image doivent être remplacés uniquement après build, registry et
-  autorisation ;
-- les Secrets externes, la StorageClass, les backups, le TLS, le DNS et le
-  rollback restent à valider ;
-- le Backend n'effectue pas de migration DDL au démarrage ;
-- les scripts SQL Compose ne sont pas un mécanisme de migration Kubernetes ;
-- les probes ne démontrent pas les parcours métier ni la connexion au schéma.
+Reste à faire pour un cluster partagé ou de production :
 
-Suivre la [checklist Kubernetes](kubernetes-deployment-checklist.md) sans
-appliquer les manifests avant que tous les gates soient autorisés.
+- autoscaling, mesure des ressources et mises à jour sans coupure ;
+- registry et tags d'images publiés ;
+- Secrets, StorageClass, sauvegardes, TLS, DNS et rollback ;
+- procédure de migration du schéma (les scripts d'initialisation ne
+  s'exécutent que sur un volume vide).
+
+Suivre la [checklist Kubernetes](kubernetes-deployment-checklist.md).
 
 ## 12. Checklist de livraison
 
@@ -443,149 +447,7 @@ Décisions GO/NO-GO :
 | **GO** | mémoire >= 1,5 Gio, Docker disponible, image locale, aucune collision, secrets complets, scripts vérifiés, autorisations obtenues |
 | **NO-GO** | ressource insuffisante, Docker indisponible, image absente, collision, `.env` incomplet, SQL incertain, données privées ou autorisation absente |
 
-## 14. Historique des travaux d'orchestration
-
-### Phase 1 — Compréhension de l'existant
-
-**Problème initial :** Learnagement était installé localement mais son
-fonctionnement, ses dépendances, ses scripts de démarrage et ses frontières
-Docker n'étaient pas consolidés.
-
-**Travail réalisé :** analyse du dépôt réel, de `Learnagement.py`,
-`bootstrap.py`, `env.py`, `docker_compose.py`, des services, des scripts SQL,
-du Backend et des fronts.
-
-**Résultat :** les responsabilités ont été séparées entre l'orchestration et
-les modules fonctionnels, et les dépendances principales ont été cartographiées.
-
-**Preuves :** commandes CLI, fichiers Docker, contrats et documents déjà
-présents dans le checkout.
-
-**Limite :** aucun démarrage runtime global n'a été réalisé pour conclure à
-une intégration opérationnelle.
-
-### Phase 2 — Préparation de l'infrastructure
-
-**Problème initial :** les six services DEV, les réseaux, les ports, les
-dépendances et les volumes n'étaient pas exploités comme un socle d'isolation.
-
-**Travail réalisé :** cartographie des services Compose, préparation des réseaux
-front/back, correction du montage phpMyAdmin, montage SQL en lecture seule,
-healthchecks et sélection sélective des services.
-
-**Résultat :** la génération de Compose peut distinguer MySQL seul,
-MySQL+Backend ou l'ensemble DEV.
-
-**Preuves :** `docker_compose.py` et le test statique
-`test_compose_startup_order.py`.
-
-**Limite :** aucun conteneur ni volume isolé n'a été créé dans cette mission.
-
-### Phase 3 — Sécurisation du démarrage
-
-**Problème initial :** l'environnement Windows natif était bloqué par
-`termios`, les variables MySQL n'étaient pas consolidées et les scripts SQL
-étaient potentiellement destructifs.
-
-**Travail réalisé :** analyse de `.env`, `env.py`, `docker_compose.py`,
-préparation de MySQL-only, protocole de secrets, vérification des dix scripts
-et runbook MySQL/Backend.
-
-**Résultat :** la procédure future peut isoler les noms, le réseau et le
-volume avant tout démarrage.
-
-**Preuves :** [mysql-first-start.md](mysql-first-start.md) et
-[backend-mysql-validation-runbook.md](backend-mysql-validation-runbook.md).
-
-**Limite :** aucun `.env` réel, volume, initialisation ou connexion MySQL
-n'a été validé en runtime.
-
-### Phase 4 — Intégration interservices
-
-**Problème initial :** les échanges PHP, Next.js, Dash, Backend et IA étaient
-partiellement connus mais pas consolidés dans une matrice vérifiable.
-
-**Travail réalisé :** consolidation des URL, méthodes, JWT/cookies, ports,
-formats, erreurs, timeout et niveaux de preuve dans les contrats interservices.
-
-**Résultat :** les contrats et les questions propriétaires sont identifiés
-sans créer d'endpoint fictif ni d'intégration IA autonome.
-
-**Preuves :** [interservice-contracts.md](interservice-contracts.md) et tests
-statistiques/simulés des clients.
-
-**Limite :** les intégrations live restent à exécuter.
-
-### Phase 5 — Tests et fiabilisation
-
-**Problème initial :** il fallait distinguer les tests réellement utiles des
-preuves runtime manquantes.
-
-**Travail réalisé :** collecte de 28 cas pytest dans les cinq fichiers
-ciblés, extension des contrats HTTP et préparation des scénarios de panne,
-reprise et persistance.
-
-**Résultat :** les tests statiques/simulés sont disponibles localement sans
-Docker ni secret réel.
-
-**Preuves :** collecte pytest, fichiers `tests/integration/*` et matrice
-[integration-test-plan.md](integration-test-plan.md).
-
-**Limite :** aucun test d'intégration runtime, aucune panne réelle, aucune
-persistance ou restauration MySQL n'a été exécutée.
-
-### Phase 6 — Préparation Kubernetes et CI/CD
-
-**Problème initial :** les manifests, images, probes, registry et réseau
-Kubernetes nécessitaient une préparation sans déploiement.
-
-**Travail réalisé :** manifests/base Kustomize, Dockerfiles Kubernetes,
-validateur statique, workflow CI, probes, NetworkPolicies et checklist.
-
-Le workflow [.github/workflows/kubernetes-images.yml](../.github/workflows/kubernetes-images.yml)
-est déclenché manuellement ou sur pull request selon les chemins concernés.
-Il prépare :
-
-- la validation Kustomize et `kubernetes/validate_base.py`;
-- les tests de contrats Dash/Compose/CLI dans son job interservices;
-- les tests unitaires Backend séparés;
-- les builds/smoke-tests des images Backend, PHP, Next.js et Dash;
-- l'interdiction de publication avec `push: false`.
-
-Le job interservices ne liste pas les fichiers
-`test_http_contract_sources.py` ni `test_backend_mysql_contract.py`; ces suites
-doivent être ajoutées au workflow uniquement si elles sont jugées nécessaires
-et si leur dépendance reste non destructive.
-
-L'existence du workflow prouve sa préparation. Elle ne prouve pas qu'une
-exécution GitHub Actions a déjà réussi; aucun identifiant de run ni historique
-de plateforme n'est conservé dans le guide.
-
-**Résultat :** les fichiers peuvent être validés statiquement et les quatre
-images peuvent être construites/smoke-testées en CI.
-
-**Preuves :** [kubernetes/base/](../kubernetes/base),
-[kubernetes/validate_base.py](../kubernetes/validate_base.py),
-[.github/workflows/kubernetes-images.yml](../.github/workflows/kubernetes-images.yml).
-
-**Limite :** aucun workflow exécuté ou cluster validé n'a été prouvé par cette
-documentation; registry, TLS, stockage et rollback restent ouverts.
-
-### Phase 7 — Documentation et transmission
-
-**Problème initial :** les travaux étaient dispersés entre sorties de missions
-et plusieurs runbooks spécialisés.
-
-**Travail réalisé :** centralisation dans ce guide, ajout des liens vers les
-runbooks, contrats, tests, Kubernetes et procédure de reprise.
-
-**Résultat :** une personne peut distinguer préparation, simulation et
-validation réelle et connaître la prochaine opération autorisée.
-
-**Limite :** les décisions propriétaires et les preuves runtime restent à
-ajouter au fil de la reprise.
-
-## 15. Inventaire des fichiers d'orchestration
+## 14. Inventaire des fichiers d'orchestration
 
 | Chemin | Statut | Domaine | Objectif / travail | Résultat / vérification | Limite |
 |---|---|---|---|---|---|
@@ -606,7 +468,7 @@ ajouter au fil de la reprise.
 | `docs/integration-test-plan.md` | Créé/modifié — historique confirmé par les travaux précédents | Documentation/tests | Matrice isolée/runtime | 28 cas collectés | Runtime bloqué |
 | `docs/release-delivery-guide.md` | Modifié dans les missions de consolidation | Documentation | Point d'entrée de reprise et livraison | Liens/diff vérifiés | Aucun résultat runtime ajouté |
 
-## 16. Synthèse pour la transmission aux collègues
+## 15. Synthèse pour la transmission aux collègues
 
 **Ce que j'ai réalisé sur Learnagement**
 
