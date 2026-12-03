@@ -141,11 +141,14 @@ if ($LASTEXITCODE -ne 0) { throw "mysql init configmap failed" }
 
 # --- 4. Deploy -----------------------------------------------------------------
 Step "4. Deploy with the local overlay"
+# A finished Job is immutable and never re-run by "apply": delete it so the DB init (backend-init) runs again.
+Exec kubectl -n $Namespace delete job backend-init --ignore-not-found
 Exec kubectl apply -k kubernetes/overlays/local
 
 Step "5. Wait for the Pods (MySQL first, then everything else)"
 # "rollout status" does not work with the OnDelete update strategy used by MySQL: wait for a Ready replica instead.
 kubectl -n $Namespace wait --for=jsonpath='{.status.readyReplicas}'=1 statefulset/mysql --timeout=600s
+kubectl -n $Namespace wait --for=condition=Complete job/backend-init --timeout=600s
 kubectl -n $Namespace wait --for=condition=Available deployment --all --timeout=600s
 
 Step "6. Result"

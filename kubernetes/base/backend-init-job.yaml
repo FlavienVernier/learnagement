@@ -1,0 +1,66 @@
+# Purpose: run the Backend database initialisation (backend_python/init.py: CREATE OR REPLACE VIEW ExplicitSecondaryKs_*)
+# ONCE per deployment, instead of in every Backend Pod at startup (app.py __main__). With several Backend replicas,
+# running it in each Pod would make them rewrite the same views concurrently.
+# The Job retries by itself (backoffLimit) while MySQL is not ready or still loading its init scripts.
+# A finished Job is never re-run by "kubectl apply": test-local.ps1 deletes it before each deployment.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: backend-init
+  labels:
+    app.kubernetes.io/name: backend-init
+    app.kubernetes.io/part-of: learnagement
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: backend-init
+        app.kubernetes.io/part-of: learnagement
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend-init
+          image: learnagement/backend-k8s:REPLACE_WITH_BUILT_IMAGE
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - init.py
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          envFrom:
+            - configMapRef:
+                name: learnagement-network-config
+          env:
+            - name: MYSQL_DB
+              valueFrom:
+                secretKeyRef:
+                  name: learnagement-database-credentials
+                  key: MYSQL_DATABASE
+            - name: MYSQL_USER_LOGIN
+              valueFrom:
+                secretKeyRef:
+                  name: learnagement-database-credentials
+                  key: MYSQL_USER
+            - name: MYSQL_USER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: learnagement-database-credentials
+                  key: MYSQL_PASSWORD
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi

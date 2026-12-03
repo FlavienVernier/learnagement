@@ -8,5 +8,6 @@ resources:
   - mysql.yaml
   - redis.yaml
   - backend.yaml
+  - backend-init-job.yaml
   - interfaces.yaml
   - networkpolicy.yaml

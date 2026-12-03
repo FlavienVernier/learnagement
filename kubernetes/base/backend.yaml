@@ -39,10 +39,86 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
+      # Wait until MySQL answers AND the backend-init Job has finished creating its views, instead of crash-looping:
+      # the view count must be > 0 and unchanged between two checks 5 s apart (the Job creates them in a few seconds).
+      initContainers:
+        - name: wait-for-database
+          image: learnagement/backend-k8s:REPLACE_WITH_BUILT_IMAGE
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -c
+            - |
+              import os, time, mysql.connector
+              previous = -1
+              while True:
+                  try:
+                      conn = mysql.connector.connect(host=os.environ["MYSQL_SERVER"], port=int(os.environ["MYSQL_PORT"]),
+                                                     user=os.environ["MYSQL_USER_LOGIN"], password=os.environ["MYSQL_USER_PASSWORD"],
+                                                     database=os.environ["MYSQL_DB"], connection_timeout=3)
+                      cur = conn.cursor()
+                      cur.execute("SELECT COUNT(*) FROM information_schema.VIEWS WHERE TABLE_SCHEMA = %s AND TABLE_NAME LIKE 'ExplicitSecondaryKs%%'", (os.environ["MYSQL_DB"],))
+                      views = cur.fetchone()[0]
+                      conn.close()
+                      if views > 0 and views == previous:
+                          print(f"Database ready ({views} views, stable).", flush=True)
+                          break
+                      if views > 0:
+                          print(f"{views} views found, checking that the backend-init Job has finished...", flush=True)
+                      else:
+                          print("MySQL is up, waiting for the backend-init Job to create the views...", flush=True)
+                      previous = views
+                  except Exception as exc:
+                      print(f"Waiting for MySQL: {exc}", flush=True)
+                      previous = -1
+                  time.sleep(5)
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          envFrom:
+            - configMapRef:
+                name: learnagement-network-config
+          env:
+            - name: MYSQL_DB
+              valueFrom:
+                secretKeyRef:
+                  name: learnagement-database-credentials
+                  key: MYSQL_DATABASE
+            - name: MYSQL_USER_LOGIN
+              valueFrom:
+                secretKeyRef:
+                  name: learnagement-database-credentials
+                  key: MYSQL_USER
+            - name: MYSQL_USER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: learnagement-database-credentials
+                  key: MYSQL_PASSWORD
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
       containers:
         - name: backend
           image: learnagement/backend-k8s:REPLACE_WITH_BUILT_IMAGE
           imagePullPolicy: IfNotPresent
+          # Start only the API. init.init() (app.py __main__) is run once by the backend-init Job, not by every replica.
+          # TLS is terminated by the Gateway, so the prod SSL branch of app.py __main__ is not needed here.
+          command:
+            - uvicorn
+            - app:app
+            - --host
+            - 0.0.0.0
+            - --port
+            - "4000"
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001
