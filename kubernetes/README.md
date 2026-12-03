@@ -89,7 +89,7 @@ Pourquoi chaque brique :
 | Brique | Rôle | Pourquoi |
 |---|---|---|
 | **Gateway** (Envoy Gateway) | porte d'entrée unique, répartit les visiteurs entre les copies | les 3 interfaces se renvoient l'utilisateur **par numéro de port** (`nextjs.php`, `python.php`, `main.py`) : la Gateway garde les mêmes ports qu'en Compose, donc **aucun code modifié** |
-| **Redis** | stocke les sessions PHP | sans lui, avec 2 copies de PHP, un utilisateur serait déconnecté en passant d'une copie à l'autre (sessions en fichiers locaux) |
+| **Redis** | stocke les sessions PHP (base 0) et les compteurs de mots de passe faux du backend (base 1) | sans lui, avec 2 copies de PHP, un utilisateur serait déconnecté en passant d'une copie à l'autre (sessions en fichiers locaux) ; et chaque copie du backend compterait les échecs de son côté, ce qui multiplierait le nombre d'essais autorisés |
 | **Job `backend-init`** | lance `backend_python/init.py` **une seule fois** | `init.init()` recrée 39 vues SQL ; lancé par chaque copie du backend, cela provoquerait des conflits |
 | **Attente `wait-for-database`** | chaque copie du backend attend MySQL **et** la fin du Job | plus de redémarrages en boucle au lancement |
 | **Autoscalers (HPA)** + **metrics-server** | metrics-server mesure le CPU de chaque pod ; l'HPA ajoute une copie quand le CPU moyen dépasse 70 % de la demande, et en retire après 5 min de calme | supporter plus d'utilisateurs simultanés sans réserver les ressources en permanence |
@@ -192,7 +192,7 @@ Corrections Next.js (sans changement de comportement, elles rendent seulement le
 - Nouveau `base/redis.yaml` : Redis 7.4, en mémoire uniquement, limité à 100 Mo, utilisateur non-root.
 - Image PHP Kubernetes : extension `phpredis` + `session.save_handler = redis`. **Le code PHP n'est pas modifié** :
   `session_start()` utilise simplement ce réglage.
-- Règle réseau : seul PHP peut joindre Redis.
+- Règle réseau : PHP peut joindre Redis (le backend aussi, depuis l'étape 11).
 
 ### Étape 7 : backend prêt pour plusieurs copies
 
@@ -214,7 +214,7 @@ Corrections Next.js (sans changement de comportement, elles rendent seulement le
     les vues avec l'initContainer `wait-for-database` ;
   - le Job `backend-init` lance `python init.py`, réessaie en cas d'échec et utilise la même image que le backend ;
   - Redis : version d'image fixée, système de fichiers en lecture seule, mémoire bornée, limites de ressources,
-    accessible **uniquement** par PHP ;
+    accessible **uniquement** par PHP (et par le backend depuis l'étape 11) ;
   - MySQL accepte le Job `backend-init` ;
   - le Dockerfile PHP enregistre bien les sessions dans `redis:6379` ;
   - utilisateurs non-root et capabilities supprimées vérifiés aussi pour Redis, le Job et l'initContainer.
@@ -288,6 +288,29 @@ eux n'étaient pas transmis au backend dans Kubernetes :
   Le comportement est donc identique à Compose : 403 « Aucun groupe autorisé » à la première connexion CAS, tant
   que le responsable de la production n'a pas mis les vrais groupes.
 
+### Étape 11 : limite de mots de passe faux partagée entre les copies du backend
+
+- **Problème** : le backend bloque un client après 5 mots de passe faux pour un même compte et une même IP (30 pour
+  une IP seule), avec une attente qui double à chaque échec (30 s → 15 min). Ces compteurs étaient gardés dans la
+  mémoire de chaque copie : avec 3 copies, un attaquant avait jusqu'à **15 essais au lieu de 5**, et les compteurs
+  d'une copie disparaissaient à son redémarrage ou quand l'autoscaler la retirait.
+- **Correction** (code de l'application, avec l'accord de l'équipe) : `backend_python/auth/login_throttle.py` range
+  les compteurs dans Redis quand la variable `REDIS_URL` est définie. Toutes les copies partagent alors les mêmes
+  compteurs : **5 essais restent 5 essais, quel que soit le nombre de copies**. Les règles (5 / 30 essais, délais,
+  oubli après 1 h) ne changent pas, ni l'appel depuis `authenticate_lnm.py`.
+  - Sans `REDIS_URL` (**Docker Compose**, une seule copie), le comportement est exactement l'ancien : compteurs en
+    mémoire. Aucun fichier Docker Compose n'est modifié.
+  - Si Redis ne répond pas, le backend revient aux compteurs en mémoire et écrit « Redis injoignable » dans ses logs
+    (au plus une fois par minute) : la protection est moins bonne pendant la panne, mais jamais désactivée.
+  - Les compteurs sont dans la base Redis **1**, séparée des sessions PHP (base 0), et s'effacent seuls après 1 h
+    sans nouvel échec.
+- `backend_python/requirements.txt` : bibliothèque `redis` (chargée seulement si `REDIS_URL` est défini).
+  Nouveau `backend_python/tests/test_login_throttle.py` (avec `fakeredis`, un faux Redis en mémoire) : règles de
+  blocage, partage entre 3 copies, survie au redémarrage d'une copie, comportement Docker Compose, panne de Redis.
+- Kubernetes : `base/backend.yaml` donne `REDIS_URL=redis://redis:6379/1` au backend ; `base/networkpolicy.yaml`
+  autorise le backend à joindre Redis (entrée de Redis et sortie du backend, port 6379). `validate_base.py` vérifie
+  ces trois points ; 19 manifestes volontairement cassés sont refusés.
+
 ---
 
 ## 5. Validations effectuées
@@ -303,8 +326,10 @@ Toutes faites sur Docker Desktop (Kubernetes v1.32.2), en repartant d'un namespa
 | PHP à **2 copies** : 20 requêtes avec le même cookie réparties sur les 2 copies | ✅ cookie inchangé, session présente dans Redis |
 | Job `backend-init` exécuté une seule fois | ✅ `Completed`, 39 vues créées |
 | Backend à **3 copies** | ✅ aucune ne relance `init.init()`, 0 redémarrage |
+| Limite de mots de passe faux avec le backend à **3 copies** : 8 tentatives depuis le pod PHP (compte inexistant) | ✅ tentatives 1 à 5 → 401, 6 à 8 → **429** (`Retry-After: 30`) ; les 5 échecs sont passés par 2 copies, et la 3e copie, qui n'avait encore reçu aucune tentative, a bloqué elle aussi : un seul compteur dans Redis (`lnm:throttle:…`, base 1) |
+| Tests unitaires `backend_python/tests/test_login_throttle.py` | ✅ 16 réussis (règles, partage entre copies, redémarrage, mode Docker Compose sans Redis, panne de Redis) |
 | Backend attend la fin du Job | ✅ `14 → 39 views … Database ready (39 views, stable)` |
-| `kubernetes/validate_base.py` (contrôle statique, sans cluster) | ✅ `PASS: 23 resources`, 13 erreurs volontaires détectées |
+| `kubernetes/validate_base.py` (contrôle statique, sans cluster) | ✅ `PASS: 23 resources`, 19 erreurs volontaires détectées |
 | metrics-server | ✅ `kubectl top pods` affiche le CPU et la mémoire |
 | Mise à jour du backend en `RollingUpdate` | ✅ la nouvelle copie a démarré avant l'arrêt de l'ancienne |
 | Charge : 60 sessions anonymes simultanées sur PHP pendant 2 min 30, sans connexion (`load-test.py --anonymous --users 60 --think-time 0.05`) | ✅ PHP passe de **1 à 4 copies en moins de 20 s** (CPU à 449 % de la demande) ; 17 439 requêtes, 108/s, médiane 426 ms ; 1 seule erreur 503, au moment de l'ajout des copies |
@@ -373,10 +398,9 @@ Autres comportements de l'application, normaux :
 - En local, tous les navigateurs arrivent par la même adresse (`192.168.65.3`, la passerelle de Docker Desktop) :
   la protection contre les mots de passe faux les traite comme un seul client. Sur un vrai cluster, chaque client
   a sa propre IP.
-- **Protection anti-force brute et plusieurs copies du backend** : les compteurs d'échecs sont gardés en mémoire
-  dans chaque copie (`backend_python/auth/login_throttle.py`, voir son commentaire « ToDo … Redis »). Avec 3 copies,
-  un attaquant dispose de jusqu'à 3 fois plus d'essais. La correction relève du code de l'application (stocker ces
-  compteurs dans Redis).
+- **Redis sans mot de passe** : seules les règles réseau limitent qui peut le joindre (PHP et le backend). Comme
+  elles ne sont pas appliquées par Docker Desktop, c'est acceptable en local ; en production, utiliser un CNI qui les
+  applique, ou ajouter un mot de passe Redis (dans `REDIS_URL` et dans la configuration des sessions PHP).
 - **MySQL n'existe qu'en un exemplaire** (point unique de défaillance) : s'il tombe, Kubernetes le redémarre et les
   données sont conservées, mais l'application est coupée 30 à 60 s. Pour la production : base MySQL gérée en haute
   disponibilité, ou MySQL Operator sur un cluster d'au moins 3 nœuds. Ce n'est pas possible sur Docker Desktop

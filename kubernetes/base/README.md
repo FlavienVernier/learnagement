@@ -17,7 +17,7 @@ de test, porte d'entrée, URL publiques) est ajouté par un overlay, par exemple
 | `namespace.yaml` | `Namespace/learnagement` | isole les ressources |
 | `configmap.yaml` | `learnagement-network-config` | adresses internes des services (MySQL, backend), `ENV`, protocole |
 | `mysql.yaml` | Service + StatefulSet `mysql` | MySQL 8.4, 1 copie, PVC 10 Gi, mise à jour manuelle `OnDelete` |
-| `redis.yaml` | Service + Deployment `redis` | sessions PHP partagées entre les copies de PHP |
+| `redis.yaml` | Service + Deployment `redis` | sessions PHP partagées entre les copies de PHP ; compteurs de mots de passe faux partagés entre les copies du backend |
 | `backend.yaml` | Service + Deployment `backend` | API FastAPI ; lance seulement l'API et attend que la base soit prête |
 | `backend-init-job.yaml` | Job `backend-init` | crée les vues SQL `ExplicitSecondaryKs_*` une seule fois par déploiement |
 | `interfaces.yaml` | Services + Deployments `front-php`, `front-nextjs`, `front-dash` | les 3 interfaces web |
@@ -76,7 +76,12 @@ deux, **sans modifier le code de l'application** :
 - MySQL et Redis ne sont pas autoscalés : ils gardent des données et n'existent qu'en un exemplaire (Redis reste en
   `Recreate`, MySQL en `OnDelete`).
 
-## Redis : sessions PHP partagées
+## Redis : données partagées entre les copies
+
+Redis contient deux choses, dans deux bases séparées : les sessions PHP (base 0) et les compteurs de mots de passe
+faux du backend (base 1).
+
+### Sessions PHP (base 0)
 
 PHP garde la session de l'utilisateur côté serveur. Avec plusieurs copies de `front-php`, une requête peut arriver
 sur une autre copie que la précédente : la session doit donc être lisible par toutes les copies.
@@ -89,8 +94,20 @@ sur une autre copie que la précédente : la session doit donc être lisible par
 - Un redémarrage de Redis déconnecte les utilisateurs. La durée de vie d'une session est celle de PHP
   (`session.gc_maxlifetime`, 1440 s).
 
-Les autres services n'ont pas besoin de Redis : le backend utilise un JWT, Next.js un cookie signé avec
-`NEXTAUTH_SECRET`, Dash un cookie Flask signé avec `JWT_SIGNING_KEY`.
+Les autres interfaces n'ont pas besoin de Redis pour leurs sessions : Next.js utilise un cookie signé avec
+`NEXTAUTH_SECRET`, Dash un cookie Flask signé avec `JWT_SIGNING_KEY`, et le backend un JWT.
+
+### Compteurs de mots de passe faux du backend (base 1)
+
+Le backend bloque un client après 5 mots de passe faux pour un même compte et une même IP (30 pour une IP seule),
+avec une attente qui double à chaque échec, de 30 s à 15 min (`backend_python/auth/login_throttle.py`). Pour que
+cette limite ne grandisse pas avec le nombre de copies, les compteurs doivent être communs à toutes les copies :
+- `backend.yaml` donne `REDIS_URL=redis://redis:6379/1` au backend, qui range alors ses compteurs dans Redis.
+  Chaque compteur s'efface seul après 1 h sans nouvel échec.
+- Sans `REDIS_URL` (Docker Compose, une seule copie), les compteurs restent dans la mémoire du backend.
+- Si Redis ne répond pas, le backend revient aux compteurs en mémoire et écrit « Redis injoignable » dans ses logs :
+  la protection est moins bonne pendant la panne, mais reste active.
+- Un redémarrage de Redis remet les compteurs à zéro.
 
 ## Interfaces
 
@@ -115,9 +132,9 @@ Linux, avec seccomp `RuntimeDefault`. MySQL garde le comportement de l'image off
 | Politique | Autorise |
 |---|---|
 | `mysql-ingress` | MySQL 3306 depuis `backend` et `backend-init` |
-| `redis-ingress` | Redis 6379 depuis `front-php` uniquement |
+| `redis-ingress` | Redis 6379 depuis `front-php` (sessions) et `backend` (compteurs) uniquement |
 | `backend-ingress` | backend 4000 depuis les 3 interfaces |
-| `backend-egress` | backend vers MySQL 3306 et DNS 53 uniquement |
+| `backend-egress` | backend vers MySQL 3306, Redis 6379 et DNS 53 uniquement |
 
 Les interfaces peuvent sortir librement : PHP contacte le CAS externe, Dash le service IA. Ces règles ne
 fonctionnent que si le réseau du cluster (CNI) les applique ; **le Kubernetes de Docker Desktop ne les applique
@@ -166,7 +183,9 @@ contrat est cassé :
 - un autoscaler par service (cible, min/max, seuil CPU), pas de `replicas`, demande CPU présente, `RollingUpdate` ;
 - Services ↔ Deployments (sélecteurs, ports), probes, readiness du backend vers MySQL ;
 - utilisateurs non-root, capabilities, seccomp, pour tous les conteneurs (y compris Redis, le Job, l'initContainer) ;
-- règles réseau (dont : Redis accessible par PHP seul, MySQL accessible par le Job) ;
+- règles réseau (dont : Redis accessible par PHP et le backend seuls, MySQL accessible par le Job, sortie du backend
+  limitée à MySQL, Redis et DNS) ;
+- variables du backend : les 3 secrets partagés avec PHP, les groupes CAS, `REDIS_URL` (base Redis 1) ;
 - commande `uvicorn app:app` du backend, initContainer `wait-for-database`, commande `python init.py` du Job ;
 - Redis : version fixée, lecture seule, mémoire bornée, limites de ressources ;
 - Secrets externes, tags fictifs `REPLACE_WITH_BUILT_IMAGE`, stratégie `OnDelete` de MySQL ;

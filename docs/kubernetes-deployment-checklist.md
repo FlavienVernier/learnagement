@@ -72,8 +72,9 @@ responsable.
 - [ ] `requests`/`limits` mesurées sous une charge représentative ; maximums des autoscalers adaptés au cluster.
 - [ ] MySQL en un seul exemplaire : base gérée haute disponibilité, ou MySQL Operator sur au moins 3 nœuds ; à
   défaut, prévoir une fenêtre de maintenance pour chaque remplacement.
-- [ ] Compteurs anti-force brute du backend partagés entre les copies (aujourd'hui en mémoire dans chaque copie :
-  correction dans le code de l'application).
+- [x] Compteurs de mots de passe faux du backend partagés entre les copies (Redis, base 1, via `REDIS_URL`) : la
+  limite de 5 essais ne dépend pas du nombre de copies.
+- [ ] Redis protégé sur le cluster cible : CNI qui applique les NetworkPolicy, ou mot de passe Redis.
 
 ## 7. Contrôles avant chaque déploiement
 

@@ -250,6 +250,13 @@ def main() -> None:
             f"Backend must receive {key} from the learnagement-app-config ConfigMap",
         )
 
+    # Failed-login counters shared by every Backend copy, in a Redis database separate from PHP sessions (0).
+    backend_plain_env = {item["name"]: item.get("value") for item in backend.get("env", [])}
+    require(
+        backend_plain_env.get("REDIS_URL") == "redis://redis:6379/1",
+        "Backend must receive REDIS_URL=redis://redis:6379/1 (login counters shared between copies)",
+    )
+
     # Multi-replica Backend: the API Pods only start Uvicorn; the DB views are created once by the Job.
     backend_spec = by_key[("Deployment", "backend")]["spec"]["template"]["spec"]
     require(
@@ -277,7 +284,7 @@ def main() -> None:
         "backend-init Job must retry while MySQL is not ready",
     )
 
-    # Shared PHP sessions: Redis reachable from PHP only, memory-only, read-only root filesystem.
+    # Redis (PHP sessions + Backend login counters): memory-only, read-only root filesystem.
     redis = by_key[("Deployment", "redis")]["spec"]["template"]["spec"]["containers"][0]
     require(
         redis["image"].startswith("redis:") and not redis["image"].endswith(":latest"),
@@ -386,16 +393,20 @@ def main() -> None:
     )
     redis_ingress = by_key.get(("NetworkPolicy", "redis-ingress"))
     require(redis_ingress is not None, "Redis ingress policy is missing")
-    require(
-        policy_allows(redis_ingress, "front-php", "TCP", 6379),
-        "Redis ingress must allow front-php TCP/6379",
-    )
+    for client in ("front-php", "backend"):
+        require(
+            policy_allows(redis_ingress, client, "TCP", 6379),
+            f"Redis ingress must allow {client} TCP/6379",
+        )
     redis_sources = {
         source.get("podSelector", {}).get("matchLabels", {}).get("app.kubernetes.io/name")
         for rule in redis_ingress["spec"].get("ingress", [])
         for source in rule.get("from", [])
     }
-    require(redis_sources == {"front-php"}, "Redis ingress must allow front-php only")
+    require(
+        redis_sources == {"front-php", "backend"},
+        "Redis ingress must allow front-php (sessions) and backend (login counters) only",
+    )
     for frontend in ("front-php", "front-nextjs", "front-dash"):
         require(
             policy_allows(backend_ingress, frontend, "TCP", 4000),
@@ -448,19 +459,39 @@ def main() -> None:
         "Backend egress must allow UDP/TCP DNS",
     )
     require(
+        any(
+            rule.get("to")
+            and all(
+                source.get("podSelector", {}).get("matchLabels", {}).get("app.kubernetes.io/name") == "redis"
+                for source in rule["to"]
+            )
+            and any(port.get("protocol") == "TCP" and port.get("port") == 6379 for port in rule.get("ports", []))
+            for rule in backend_egress_rules
+        ),
+        "Backend egress must allow TCP/6379 to Redis (shared login counters)",
+    )
+    allowed_backend_targets = {"mysql": 3306, "redis": 6379}
+    require(
         all(
             (
                 rule.get("to")
-                and all(
-                    source.get("podSelector", {}).get("matchLabels", {}).get(
+                and len(
+                    {
+                        source.get("podSelector", {}).get("matchLabels", {}).get("app.kubernetes.io/name")
+                        for source in rule["to"]
+                    }
+                )
+                == 1
+                and (
+                    target := rule["to"][0].get("podSelector", {}).get("matchLabels", {}).get(
                         "app.kubernetes.io/name"
                     )
-                    == "mysql"
-                    for source in rule["to"]
                 )
+                in allowed_backend_targets
+                and rule.get("ports")
                 and all(
-                    port.get("protocol") == "TCP" and port.get("port") == 3306
-                    for port in rule.get("ports", [])
+                    port.get("protocol") == "TCP" and port.get("port") == allowed_backend_targets[target]
+                    for port in rule["ports"]
                 )
             )
             or (
@@ -473,7 +504,7 @@ def main() -> None:
             )
             for rule in backend_egress_rules
         ),
-        "Backend egress contains a destination or port outside MySQL/DNS",
+        "Backend egress contains a destination or port outside MySQL/Redis/DNS",
     )
 
     local_objects = {(item["kind"], item["metadata"]["name"]) for item in resources}
@@ -622,13 +653,13 @@ def main() -> None:
     )
     print(
         "PASS: Backend starts uvicorn only and waits for the views; backend-init Job runs init.py once; "
-        "Redis sessions reachable from front-php only."
+        "Redis reachable from front-php (sessions) and backend (shared login counters, REDIS_URL) only."
     )
     print(
         "PASS: PHP, Backend, Next.js and Dash autoscale on CPU (HPA), without fixed replicas, "
         "with RollingUpdate (maxUnavailable 0, maxSurge 1)."
     )
-    print("PASS: Backend egress allows only MySQL TCP/3306 and DNS TCP/UDP 53.")
+    print("PASS: Backend egress allows only MySQL TCP/3306, Redis TCP/6379 and DNS TCP/UDP 53.")
     print("NOTE: PHP, Next.js and Dash egress remain open pending endpoint inventory.")
 
 

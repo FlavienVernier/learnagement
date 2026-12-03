@@ -12,8 +12,8 @@ L'application complète tourne sur un cluster **local** (Kubernetes de Docker De
 - les 4 images sont construites (`docker/kubernetes/`), sans root et sans secret embarqué ;
 - une Gateway (Envoy Gateway) publie PHP, Next.js et Dash sur `localhost:40080`, `43000` et `48050` ;
 - la base est initialisée automatiquement avec des données de test ;
-- PHP et le backend fonctionnent avec **plusieurs copies** (sessions PHP partagées dans Redis, vues SQL créées une
-  seule fois par un Job) ;
+- PHP et le backend fonctionnent avec **plusieurs copies** (sessions PHP et limite de mots de passe faux partagées
+  dans Redis, vues SQL créées une seule fois par un Job) ;
 - **autoscaling** : PHP (1→4 copies), backend (1→3), Next.js (1→3) et Dash (1→2) suivent la charge CPU
   (metrics-server + HorizontalPodAutoscaler). Avec 30 sessions simultanées ouvertes avec le même compte de
   test, PHP est passé de 1 à 4 copies et le backend de 1 à 3, avec 100 % de requêtes réussies et **aucune session
@@ -31,8 +31,8 @@ connexion CAS est refusée jusqu'à ce que le responsable de la production y met
 | Composant | Ressources Kubernetes | Fonctionne en local | Reste à faire |
 |---|---|---|---|
 | MySQL 8.4 | StatefulSet (1 copie, `OnDelete`) + PVC 10 Gi + Service interne | ✅ initialisé depuis `db/sql` + `db/freeData/small_set` | point unique de défaillance : base gérée haute disponibilité ou MySQL Operator (≥ 3 nœuds) ; sauvegarde/restauration ; migrations versionnées (les scripts d'init ne s'exécutent que sur un volume vide) |
-| Backend (FastAPI) | Deployment + HPA (1→3) + Service ClusterIP + Job `backend-init` | ✅ 3 copies testées, 0 redémarrage | vrais groupes CAS à renseigner ; compteurs anti-force brute en mémoire par copie (code applicatif) |
-| Redis 7.4 | Deployment + Service interne | ✅ sessions PHP partagées entre 2 copies | aucune persistance (voulu) ; redémarrage = déconnexion des utilisateurs PHP |
+| Backend (FastAPI) | Deployment + HPA (1→3) + Service ClusterIP + Job `backend-init` | ✅ 3 copies testées, 0 redémarrage ; limite de mots de passe faux partagée entre les copies (Redis) | vrais groupes CAS à renseigner |
+| Redis 7.4 | Deployment + Service interne | ✅ sessions PHP (base 0) et compteurs de mots de passe faux du backend (base 1) | aucune persistance (voulu) : un redémarrage déconnecte les utilisateurs PHP et remet les compteurs à zéro ; pas de mot de passe (protégé par les NetworkPolicy seulement) |
 | PHP / Apache | Deployment + HPA (1→4) + Service ClusterIP | ✅ connexion via la Gateway ; 1→4 copies sous charge | CAS réel (vrais groupes à renseigner, voir plus haut), TLS |
 | Next.js | Deployment + HPA (1→3) + Service ClusterIP | ✅ connexion (`POST /token` 200) | `/homepage` vide : bug applicatif (voir plus bas) |
 | Dash | Deployment + HPA (1→2) + Service ClusterIP | ⚠️ démarre, mais page vide | bug applicatif (voir plus bas) ; données `/data` non fournies |
@@ -76,7 +76,10 @@ Ordre obtenu sans intervention : MySQL prêt → Job `backend-init` terminé (vu
 - Conteneurs applicatifs, Redis et Job : non-root, sans élévation de privilèges, sans capabilities, seccomp
   `RuntimeDefault`. Redis en système de fichiers lecture seule.
 - Aucun secret dans git ni dans les images. En local, `test-local.ps1` crée des valeurs de test jetables.
-- NetworkPolicy : MySQL ← backend et Job ; Redis ← PHP ; backend ← 3 interfaces ; backend → MySQL et DNS.
+- Limite de mots de passe faux (5 par compte et IP, 30 par IP) identique quel que soit le nombre de copies du
+  backend : compteurs dans Redis (`REDIS_URL`), avec retour aux compteurs en mémoire si Redis ne répond pas.
+- NetworkPolicy : MySQL ← backend et Job ; Redis ← PHP et backend ; backend ← 3 interfaces ; backend → MySQL,
+  Redis et DNS.
   Les interfaces peuvent sortir librement (CAS, service IA). **Non appliquées par Docker Desktop** : à valider sur
   un cluster dont le CNI les applique.
 
