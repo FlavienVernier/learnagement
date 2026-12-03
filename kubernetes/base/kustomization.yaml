@@ -1,4 +1,4 @@
-# Purpose: assemble the Learnagement namespace, workloads, configuration, and network policies into one Kustomize base.
+# Purpose: assemble the Learnagement namespace, workloads, configuration, network policies and autoscalers into one Kustomize base.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: learnagement
@@ -11,3 +11,4 @@ resources:
   - backend-init-job.yaml
   - interfaces.yaml
   - networkpolicy.yaml
+  - hpa.yaml

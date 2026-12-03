@@ -25,6 +25,14 @@ responsable.
   ou un log).
 - [ ] `JWT_SIGNING_KEY` identique dans `learnagement-auth-secrets` et dans le `.env` PHP.
 - [ ] `NEXTAUTH_URL`, `INSTANCE_URL` et les ports publics adaptés à l'adresse de production.
+- [x] `CAS_SERVICE_TOKEN` et `INTERNAL_PROXY_SECRET` transmis au backend, avec les mêmes valeurs que dans le `.env`
+  PHP ; `TRUSTED_PROXY_IPS` réglé pour que PHP transmette l'IP réelle du client.
+- [ ] `TRUSTED_PROXY_IPS` restreint aux adresses du proxy d'entrée du cluster cible (en local : tout le réseau
+  des pods).
+- [x] Groupes CAS autorisés (`CAS_ALLOWED_GROUPS_4_ADMINISTRATIF`, `…_ENSEIGNANT`, `…_ETUDIANT`) transmis au
+  backend depuis `learnagement-app-config` (valeur du modèle, comme dans Docker Compose).
+- [ ] Y mettre les **vrais groupes de l'université** (à demander à l'équipe ou à la DSI) : sinon une première
+  connexion CAS est refusée (403).
 
 ## 3. Base de données et backend
 
@@ -42,7 +50,8 @@ responsable.
 - [x] Sessions PHP partagées dans Redis : un utilisateur reste connecté quelle que soit la copie de PHP qui répond.
 - [ ] Dash : corriger le bug applicatif de `front_DashPlotly/auth.py` (page vide, 401).
 - [ ] Next.js : adapter `/homepage` au backend actuel (il appelle encore l'ancien backend PHP).
-- [ ] CAS réel côté PHP (aujourd'hui `CAS_MOCK_ENABLED=true` en local).
+- [ ] CAS réel côté PHP (aujourd'hui `CAS_MOCK_ENABLED=true` en local) ; `CAS_MOCK_ENABLED` doit valoir `false`
+  en production (aucune garde dans le code).
 
 ## 5. Réseau et exposition
 
@@ -53,11 +62,18 @@ responsable.
 
 ## 6. Charge et disponibilité
 
-- [ ] `metrics-server` + autoscaling (HPA) pour PHP, Next.js, Dash et le backend.
-- [ ] `requests`/`limits` mesurées sous une charge représentative.
-- [ ] Test de charge : plusieurs dizaines d'utilisateurs simultanés, sans déconnexion.
-- [ ] Stratégie `RollingUpdate` (aujourd'hui `Recreate`) pour les mises à jour sans coupure.
-- [ ] MySQL reste à 1 copie : son remplacement provoque une coupure ; prévoir une fenêtre de maintenance.
+- [x] Autoscaling (HPA) de PHP, backend, Next.js et Dash ; PHP est passé de 1 à 4 copies sous 60 sessions anonymes simultanées.
+- [x] Stratégie `RollingUpdate` (`maxUnavailable: 0`, `maxSurge: 1`) : mise à jour du backend sans coupure observée.
+- [x] Test de charge anonyme (`kubernetes/load-test.py --anonymous`) : 17 439 requêtes, 1 seule erreur 503.
+- [x] Test de charge **avec connexion** : 30 sessions simultanées (même compte de test), 8 035 requêtes en 3 min,
+  100 % OK, **0 session perdue** pendant que PHP passait de 1 à 4 copies.
+- [ ] Test de charge avec **plusieurs comptes différents**, depuis plusieurs machines, sur le cluster cible.
+- [ ] metrics-server sur le cluster cible **sans** `--kubelet-insecure-tls` (`kubectl top nodes` répond).
+- [ ] `requests`/`limits` mesurées sous une charge représentative ; maximums des autoscalers adaptés au cluster.
+- [ ] MySQL en un seul exemplaire : base gérée haute disponibilité, ou MySQL Operator sur au moins 3 nœuds ; à
+  défaut, prévoir une fenêtre de maintenance pour chaque remplacement.
+- [ ] Compteurs anti-force brute du backend partagés entre les copies (aujourd'hui en mémoire dans chaque copie :
+  correction dans le code de l'application).
 
 ## 7. Contrôles avant chaque déploiement
 
@@ -65,7 +81,7 @@ Depuis la racine du dépôt :
 
 ```powershell
 kubectl kustomize kubernetes/base           # le rendu doit réussir
-python kubernetes/validate_base.py          # doit afficher PASS: 19 resources ...
+python kubernetes/validate_base.py          # doit afficher PASS: 23 resources ...
 ```
 
 Après le déploiement :
@@ -73,6 +89,7 @@ Après le déploiement :
 ```powershell
 kubectl -n learnagement get pods                      # tous Running / Completed (Job)
 kubectl -n learnagement get gateway,httproute         # Gateway PROGRAMMED True
+kubectl -n learnagement get hpa                       # chaque autoscaler affiche un % de CPU (pas <unknown>)
 kubectl -n learnagement logs job/backend-init         # initialisation sans erreur
 kubectl -n learnagement get events --sort-by=.lastTimestamp
 ```

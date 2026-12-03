@@ -24,9 +24,14 @@ metadata:
     app.kubernetes.io/name: backend
     app.kubernetes.io/part-of: learnagement
 spec:
-  replicas: 1
+  # No "replicas": the number of copies is managed by the HorizontalPodAutoscaler (hpa.yaml).
+  # RollingUpdate: start one new copy before stopping an old one. Safe for the Backend because the API Pods do not
+  # run DDL (the views are created by the backend-init Job).
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: backend
@@ -155,11 +160,41 @@ spec:
                 secretKeyRef:
                   name: learnagement-auth-secrets
                   key: JWT_SIGNING_KEY
+            # Must equal CAS_SERVICE_TOKEN in the PHP .env: without it the Backend refuses every CAS login (500).
+            - name: CAS_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: learnagement-auth-secrets
+                  key: CAS_SERVICE_TOKEN
+            # Must equal INTERNAL_PROXY_SECRET in the PHP .env: without it the Backend ignores the X-Client-IP header
+            # sent by PHP and sees every user with the PHP Pod IP, so its login throttling locks everybody at once.
+            - name: INTERNAL_PROXY_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: learnagement-auth-secrets
+                  key: INTERNAL_PROXY_SECRET
             - name: SESSION_TIMEOUT
               valueFrom:
                 configMapKeyRef:
                   name: learnagement-app-config
                   key: SESSION_TIMEOUT
+            # University groups (CN, space-separated) that decide the role of a user at his first CAS login
+            # (backend_python/auth/authenticate_cas.py). Environment-specific: provided by learnagement-app-config.
+            - name: CAS_ALLOWED_GROUPS_4_ADMINISTRATIF
+              valueFrom:
+                configMapKeyRef:
+                  name: learnagement-app-config
+                  key: CAS_ALLOWED_GROUPS_4_ADMINISTRATIF
+            - name: CAS_ALLOWED_GROUPS_4_ENSEIGNANT
+              valueFrom:
+                configMapKeyRef:
+                  name: learnagement-app-config
+                  key: CAS_ALLOWED_GROUPS_4_ENSEIGNANT
+            - name: CAS_ALLOWED_GROUPS_4_ETUDIANT
+              valueFrom:
+                configMapKeyRef:
+                  name: learnagement-app-config
+                  key: CAS_ALLOWED_GROUPS_4_ETUDIANT
           startupProbe:
             httpGet:
               path: /health
@@ -173,7 +208,9 @@ spec:
                 - python
                 - -c
                 - import os,socket; socket.create_connection((os.environ["MYSQL_SERVER"], int(os.environ["MYSQL_PORT"])), timeout=2).close()
-            periodSeconds: 5
+            # Every 15 s, not 5 s: each check starts a Python interpreter (~360 ms CPU). Every 5 s this alone used
+            # ~70m CPU at idle (70% of the request), which would make the autoscaler add copies for nothing.
+            periodSeconds: 15
             timeoutSeconds: 3
             failureThreshold: 3
           livenessProbe:

@@ -43,6 +43,17 @@ EXPECTED_RESOURCES = {
     ("NetworkPolicy", "redis-ingress"),
     ("NetworkPolicy", "backend-ingress"),
     ("NetworkPolicy", "backend-egress"),
+    ("HorizontalPodAutoscaler", "front-php"),
+    ("HorizontalPodAutoscaler", "backend"),
+    ("HorizontalPodAutoscaler", "front-nextjs"),
+    ("HorizontalPodAutoscaler", "front-dash"),
+}
+# Stateless services autoscaled on CPU: (min, max) copies, sized for a single-node local cluster.
+AUTOSCALED = {
+    "front-php": (1, 4),
+    "backend": (1, 3),
+    "front-nextjs": (1, 3),
+    "front-dash": (1, 2),
 }
 IMAGE_CONTRACTS = {
     "backend": ("backend", 4000, "USER 10001:10001", 'CMD ["python", "app.py"]'),
@@ -217,6 +228,27 @@ def main() -> None:
         and backend["livenessProbe"]["httpGet"]["path"] == "/health",
         "Backend startup/liveness must continue to use /health",
     )
+
+    # Secrets shared with PHP (same values as in the PHP .env), as Docker Compose does through its .env file.
+    backend_secret_env = {
+        item["name"]: item.get("valueFrom", {}).get("secretKeyRef", {})
+        for item in backend.get("env", [])
+    }
+    for key in ("JWT_SIGNING_KEY", "CAS_SERVICE_TOKEN", "INTERNAL_PROXY_SECRET"):
+        require(
+            backend_secret_env.get(key) == {"name": "learnagement-auth-secrets", "key": key},
+            f"Backend must receive {key} from the learnagement-auth-secrets Secret",
+        )
+
+    backend_config_env = {
+        item["name"]: item.get("valueFrom", {}).get("configMapKeyRef", {})
+        for item in backend.get("env", [])
+    }
+    for key in ("CAS_ALLOWED_GROUPS_4_ADMINISTRATIF", "CAS_ALLOWED_GROUPS_4_ENSEIGNANT", "CAS_ALLOWED_GROUPS_4_ETUDIANT"):
+        require(
+            backend_config_env.get(key) == {"name": "learnagement-app-config", "key": key},
+            f"Backend must receive {key} from the learnagement-app-config ConfigMap",
+        )
 
     # Multi-replica Backend: the API Pods only start Uvicorn; the DB views are created once by the Job.
     backend_spec = by_key[("Deployment", "backend")]["spec"]["template"]["spec"]
@@ -481,9 +513,45 @@ def main() -> None:
     )
     require(not any(item["kind"] == "Secret" for item in resources), "secret data must remain external")
     for name in ("backend", "front-php", "front-nextjs", "front-dash"):
+        deployment_spec = by_key[("Deployment", name)]["spec"]
+        strategy = deployment_spec.get("strategy", {})
         require(
-            by_key[("Deployment", name)]["spec"].get("strategy", {}).get("type") == "Recreate",
-            f"{name}: rollout strategy changed without an approved availability gate",
+            strategy.get("type") == "RollingUpdate"
+            and strategy.get("rollingUpdate", {}).get("maxUnavailable") == 0
+            and strategy.get("rollingUpdate", {}).get("maxSurge") == 1,
+            f"{name}: rollout must be RollingUpdate with maxUnavailable 0 / maxSurge 1 (no outage during updates)",
+        )
+        require(
+            "replicas" not in deployment_spec,
+            f"{name}: 'replicas' must not be set, it would reset the autoscaler on every apply",
+        )
+        hpa = by_key[("HorizontalPodAutoscaler", name)]["spec"]
+        min_replicas, max_replicas = AUTOSCALED[name]
+        require(
+            hpa["scaleTargetRef"] == {"apiVersion": "apps/v1", "kind": "Deployment", "name": name},
+            f"{name}: HPA must target its own Deployment",
+        )
+        require(
+            hpa.get("minReplicas") == min_replicas and hpa.get("maxReplicas") == max_replicas,
+            f"{name}: HPA min/max replicas changed (expected {min_replicas}/{max_replicas})",
+        )
+        cpu_targets = [
+            metric["resource"]["target"]
+            for metric in hpa.get("metrics", [])
+            if metric.get("type") == "Resource" and metric["resource"]["name"] == "cpu"
+        ]
+        require(
+            len(cpu_targets) == 1
+            and cpu_targets[0].get("type") == "Utilization"
+            and 0 < cpu_targets[0].get("averageUtilization", 0) <= 90,
+            f"{name}: HPA must scale on CPU utilization (target between 1 and 90%)",
+        )
+        require(
+            all(
+                "cpu" in container.get("resources", {}).get("requests", {})
+                for container in deployment_spec["template"]["spec"]["containers"]
+            ),
+            f"{name}: every container needs a CPU request, the HPA percentage is computed from it",
         )
         dockerfile_name, port, user_line, command_prefix = IMAGE_CONTRACTS[name]
         dockerfile = ROOT / "docker" / "kubernetes" / dockerfile_name / "Dockerfile"
@@ -555,6 +623,10 @@ def main() -> None:
     print(
         "PASS: Backend starts uvicorn only and waits for the views; backend-init Job runs init.py once; "
         "Redis sessions reachable from front-php only."
+    )
+    print(
+        "PASS: PHP, Backend, Next.js and Dash autoscale on CPU (HPA), without fixed replicas, "
+        "with RollingUpdate (maxUnavailable 0, maxSurge 1)."
     )
     print("PASS: Backend egress allows only MySQL TCP/3306 and DNS TCP/UDP 53.")
     print("NOTE: PHP, Next.js and Dash egress remain open pending endpoint inventory.")

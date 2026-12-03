@@ -24,9 +24,13 @@ metadata:
     app.kubernetes.io/name: front-php
     app.kubernetes.io/part-of: learnagement
 spec:
-  replicas: 1
+  # No "replicas": the number of copies is managed by the HorizontalPodAutoscaler (hpa.yaml).
+  # RollingUpdate: start one new copy before stopping an old one, so an update causes no outage.
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: front-php
@@ -124,9 +128,13 @@ metadata:
     app.kubernetes.io/name: front-nextjs
     app.kubernetes.io/part-of: learnagement
 spec:
-  replicas: 1
+  # No "replicas": the number of copies is managed by the HorizontalPodAutoscaler (hpa.yaml).
+  # RollingUpdate: start one new copy before stopping an old one, so an update causes no outage.
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: front-nextjs
@@ -226,9 +234,13 @@ metadata:
     app.kubernetes.io/name: front-dash
     app.kubernetes.io/part-of: learnagement
 spec:
-  replicas: 1
+  # No "replicas": the number of copies is managed by the HorizontalPodAutoscaler (hpa.yaml).
+  # RollingUpdate: start one new copy before stopping an old one, so an update causes no outage.
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: front-dash

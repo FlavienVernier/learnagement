@@ -70,6 +70,28 @@ if ($envoyMissing) {
 Exec kubectl wait --timeout=5m -n envoy-gateway-system deployment/envoy-gateway --for=condition=Available
 Exec kubectl apply -f kubernetes/overlays/local/envoy-gatewayclass.yaml
 
+# --- 2c. metrics-server (CPU measurements for the autoscalers, kubectl top) ---
+Step "2c. Install metrics-server (needed by the HorizontalPodAutoscalers) if missing"
+$MetricsServerVersion = "v0.8.0"
+$ErrorActionPreference = "Continue"
+kubectl get deployment metrics-server -n kube-system *> $null
+$metricsMissing = ($LASTEXITCODE -ne 0)
+$ErrorActionPreference = "Stop"
+if ($metricsMissing) {
+    Write-Host "Installing metrics-server $MetricsServerVersion (downloaded from GitHub)..."
+    Exec kubectl apply -f "https://github.com/kubernetes-sigs/metrics-server/releases/download/$MetricsServerVersion/components.yaml"
+    # LOCAL CLUSTERS ONLY (this script refuses any other context, see step 0): the kubelet of Docker Desktop / kind /
+    # minikube uses a self-signed certificate without IP address, which metrics-server rejects
+    # ("x509: cannot validate certificate ... doesn't contain any IP SANs"). --kubelet-insecure-tls skips that check.
+    # NEVER do this on a shared/production cluster: use the provider's metrics-server, or kubelet serving
+    # certificates signed by the cluster CA (kubeadm: serverTLSBootstrap: true).
+    $patch = '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+    Exec kubectl -n kube-system patch deployment metrics-server --type=json -p $patch.Replace('"', '\"')
+} else {
+    Write-Host "metrics-server already installed."
+}
+Exec kubectl wait --timeout=5m -n kube-system deployment/metrics-server --for=condition=Available
+
 # --- 3. Namespace + throwaway secrets ---------------------------------------
 Step "3. Create namespace, secrets and config (test values)"
 kubectl create namespace $Namespace --dry-run=client -o yaml | kubectl apply -f -
@@ -83,22 +105,49 @@ kubectl -n $Namespace create secret generic learnagement-database-credentials `
     --dry-run=client -o yaml | kubectl apply -f -
 if ($LASTEXITCODE -ne 0) { throw "database secret failed" }
 
-$jwtKey = "local-test-signing-key-change-me-0123456789"   # MUST be identical in the auth Secret and in the PHP .env
+# These 3 values MUST be identical in the auth Secret (Backend, Next.js, Dash) and in the PHP .env below
+# (Docker Compose generates them in env.py and shares them through the same .env file).
+$jwtKey = "local-test-signing-key-change-me-0123456789"
+# PHP -> Backend /token-cas: proves the CAS login request comes from PHP (the Backend refuses CAS logins without it).
+$casServiceToken = "local-test-cas-service-token-0123456789abcdef"
+# PHP -> Backend /token: lets the Backend trust the X-Client-IP header sent by PHP (per-client login throttling).
+$internalProxySecret = "local-test-internal-proxy-secret-0123456789"
 kubectl -n $Namespace create secret generic learnagement-auth-secrets `
     --from-literal=JWT_SIGNING_KEY=$jwtKey `
+    --from-literal=CAS_SERVICE_TOKEN=$casServiceToken `
+    --from-literal=INTERNAL_PROXY_SECRET=$internalProxySecret `
     --dry-run=client -o yaml | kubectl apply -f -
 if ($LASTEXITCODE -ne 0) { throw "auth secret failed" }
 
+# CAS_ALLOWED_GROUPS_4_*: university groups (CN, space-separated) giving the role of a user at his FIRST CAS login.
+# Same placeholder values as Docker Compose (__env_skeleton.env): the real groups are not known yet and must be
+# provided by the person in charge of the production deployment. Until then, a first CAS login is refused (403),
+# exactly as with Docker Compose.
 kubectl -n $Namespace create configmap learnagement-app-config `
     --from-literal=SESSION_TIMEOUT=3600 `
     --from-literal=INSTANCE_URL=localhost `
     --from-literal=FRONT_PHP_PORT=40080 `
     --from-literal=FRONT_NEXTAUTH_PORT=43000 `
+    --from-literal=CAS_ALLOWED_GROUPS_4_ADMINISTRATIF=CAS_ALLOWED_GROUPS_4_ADMINISTRATIF `
+    --from-literal=CAS_ALLOWED_GROUPS_4_ENSEIGNANT=CAS_ALLOWED_GROUPS_4_ENSEIGNANT `
+    --from-literal=CAS_ALLOWED_GROUPS_4_ETUDIANT=CAS_ALLOWED_GROUPS_4_ETUDIANT `
     --dry-run=client -o yaml | kubectl apply -f -
 if ($LASTEXITCODE -ne 0) { throw "app config failed" }
 
 # PHP .env, built from the variables front_PHP actually reads (getenv / $_ENV), checked in the source.
 # No database credentials here on purpose: PHP only talks to the Backend.
+# TRUSTED_PROXY_IPS: PHP reads the real client IP from X-Forwarded-For only when the request comes from a trusted
+# proxy (front_PHP/utils/apiProxy.php getClientIp). Here the proxy is the Envoy Gateway Pod, whose IP changes at each
+# restart but always belongs to the Pod network: trust the node's Pod CIDR (Compose trusts the Traefik IP instead).
+# kind/minikube declare it in node.spec.podCIDR; Docker Desktop does not: use the /16 of a running Pod's IP instead
+# (the Envoy Gateway controller, installed at step 2b).
+$podCidr = "$(kubectl get node -o jsonpath='{.items[0].spec.podCIDR}')".Trim()
+if (-not $podCidr) {
+    $podIp = "$(kubectl -n envoy-gateway-system get pod -l control-plane=envoy-gateway -o jsonpath='{.items[0].status.podIP}')".Trim()
+    if ($podIp -notmatch '^(\d+)\.(\d+)\.\d+\.\d+$') { throw "Could not determine the Pod network of the local cluster" }
+    $podCidr = "$($Matches[1]).$($Matches[2]).0.0/16"
+}
+Write-Host "Trusted proxy network for PHP (Pod network): $podCidr"
 $phpEnv = Join-Path $env:TEMP "learnagement-php.env"
 @"
 ENV=dev
@@ -115,7 +164,9 @@ JWT_SIGNING_KEY=$jwtKey
 CAS_MOCK_ENABLED=true
 CAS_HOST=http://cas.invalid
 CAS_ALLOWED_GROUPS=local-test-group
-CAS_SERVICE_TOKEN=local-test-token
+CAS_SERVICE_TOKEN=$casServiceToken
+INTERNAL_PROXY_SECRET=$internalProxySecret
+TRUSTED_PROXY_IPS=$podCidr
 "@ | Set-Content -Path $phpEnv -Encoding ascii
 
 kubectl -n $Namespace create secret generic learnagement-php-runtime `
@@ -144,12 +195,18 @@ Step "4. Deploy with the local overlay"
 # A finished Job is immutable and never re-run by "apply": delete it so the DB init (backend-init) runs again.
 Exec kubectl -n $Namespace delete job backend-init --ignore-not-found
 Exec kubectl apply -k kubernetes/overlays/local
+# Pods read Secrets/ConfigMaps only when they start, and step 3 may have changed them: restart the services so they
+# use the current values. RollingUpdate: one new copy is ready before an old one stops, so no outage.
+Exec kubectl -n $Namespace rollout restart deployment/backend deployment/front-php deployment/front-nextjs deployment/front-dash
 
 Step "5. Wait for the Pods (MySQL first, then everything else)"
 # "rollout status" does not work with the OnDelete update strategy used by MySQL: wait for a Ready replica instead.
 kubectl -n $Namespace wait --for=jsonpath='{.status.readyReplicas}'=1 statefulset/mysql --timeout=600s
 kubectl -n $Namespace wait --for=condition=Complete job/backend-init --timeout=600s
-kubectl -n $Namespace wait --for=condition=Available deployment --all --timeout=600s
+# "rollout status" (not "wait Available"): an old copy keeps the Deployment Available while the restarted one starts.
+foreach ($deployment in "redis", "backend", "front-php", "front-nextjs", "front-dash") {
+    kubectl -n $Namespace rollout status "deployment/$deployment" --timeout=600s
+}
 
 Step "6. Result"
 kubectl -n $Namespace get pods -o wide
@@ -166,8 +223,14 @@ Next steps (manual):
       Next.js http://localhost:43000
       Dash    http://localhost:48050
     Gateway status:  kubectl -n $Namespace get gateway,httproute
+  - Autoscaling: each stateless service starts with 1 copy and grows with CPU load.
+      kubectl -n $Namespace get hpa            (targets: "cpu: <unknown>" for ~1 min after start is normal)
+      kubectl -n $Namespace top pods
+      Load test:  python kubernetes/load-test.py --help
   - The Backend stays internal. To test it directly:  kubectl -n $Namespace port-forward svc/backend 4000:4000
   - Then:  python tests/integration/smoke_services.py --backend http://localhost:4000 --php http://localhost:40080 --next http://localhost:43000 --dash http://localhost:48050
   - Clean up everything:  kubectl delete namespace $Namespace
     (Envoy Gateway stays installed; remove it with:  kubectl delete namespace envoy-gateway-system)
+    (metrics-server stays installed; remove it with:
+       kubectl delete -f https://github.com/kubernetes-sigs/metrics-server/releases/download/$MetricsServerVersion/components.yaml)
 "@

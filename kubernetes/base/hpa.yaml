@@ -1,0 +1,106 @@
+# Purpose: add or remove copies of the stateless services according to their CPU usage, so that the application
+# handles more simultaneous users. Requires metrics-server in the cluster (kubectl top pods must work).
+# averageUtilization is a percentage of the container CPU *request* (resources.requests.cpu in the Deployment).
+# Max replicas are sized for a single-node local cluster (~5.6 Gi allocatable); raise them on a bigger cluster.
+# Stateful services are not autoscaled: MySQL (one primary, see docs) and Redis (single shared session store).
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: front-php
+  labels:
+    app.kubernetes.io/name: front-php
+    app.kubernetes.io/part-of: learnagement
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: front-php
+  minReplicas: 1
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      # Wait 5 minutes of low load before removing a copy (avoids add/remove loops).
+      stabilizationWindowSeconds: 300
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: backend
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: learnagement
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: backend
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: front-nextjs
+  labels:
+    app.kubernetes.io/name: front-nextjs
+    app.kubernetes.io/part-of: learnagement
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: front-nextjs
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: front-dash
+  labels:
+    app.kubernetes.io/name: front-dash
+    app.kubernetes.io/part-of: learnagement
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: front-dash
+  minReplicas: 1
+  # Dash requests 512 Mi per copy: the heaviest service.
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
