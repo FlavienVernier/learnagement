@@ -160,15 +160,16 @@ def render_sidebar(section, token_arg, status):
             ], href=href, id=f"link-{key}", className='menu-item')
         )
     navs.append(html.Hr())
-    instance_protocol = os.getenv("INSTANCE_PROTOCOL")
     instance_url = os.getenv("INSTANCE_URL")
-    php_port = os.getenv("FRONT_PHP_PORT")
+    front_php_url = os.getenv("FRONT_PHP_URL")
+    front_nextauth_url = os.getenv("FRONT_NEXTAUTH_URL_URL")
+
     icon_class = icon_map.get("dashboard", 'fa-solid fa-circle')
     navs.append(
         dbc.NavLink([
             html.I(className=icon_class, style={'marginRight': '2rem'}),
             "PHP Dashboard"
-        ], href=f"{instance_protocol}://{instance_url}:{php_port}", id=f"link-php-dashboard", className='menu-item')
+        ], href=f"{front_php_url}", id=f"link-php-dashboard", className='menu-item')
     )
     env = os.getenv("ENV")
     if env == "dev":
@@ -177,14 +178,14 @@ def render_sidebar(section, token_arg, status):
             dbc.NavLink([
                 html.I(className=icon_class, style={'marginRight': '2rem'}),
                 "NextJS Dashboard"
-            ], href=f"{instance_protocol}://{instance_url}:{next_auth_port}", id=f"link-php-dashboard", className='menu-item')
+            ], href=f"{front_nextauth_url}", id=f"link-php-dashboard", className='menu-item')
         )
     icon_class = icon_map.get("exit", 'fa-solid fa-circle')
     navs.append(
         dbc.NavLink([
             html.I(className=icon_class, style={'marginRight': '2rem'}),
             "Déconnexion"
-        ], href=f"{instance_protocol}://{instance_url}:{php_port}/logout", id=f"link-php-dashboard", className='menu-item')
+        ], href=f"{instance_url}/logout", id=f"link-php-dashboard", className='menu-item')
     )
 
     links.append(dbc.Nav(navs, vertical=True, pills=True))
@@ -251,11 +252,10 @@ def render_page(url, pathname, token):
         return page_content, jwt_token, user_id, main_role, status
     except Exception as e:
         logger.exception(e)
-        instance_protocol = os.getenv("INSTANCE_PROTOCOL")
         instance_url = os.getenv("INSTANCE_URL")
-        front_php_port = os.getenv("FRONT_PHP_PORT")
+        front_php_url = os.getenv("FRONT_PHP_URL")
         return html.Div(
-            [html.A(href=f"{instance_protocol}://{instance_url}:{front_php_port}/logout", target="_top",
+            [html.A(href=f"{instance_url}/logout", target="_top",
                     children="Session closed, connection required.")]), "-1", "none", "none", "no token"
 
 
@@ -263,9 +263,7 @@ def check_auth_token(url):
     logger.info("check_auth_token")
 
     parsed_url = urlparse(url)
-    instance_protocol = os.getenv("INSTANCE_PROTOCOL")
     instance_url = os.getenv("INSTANCE_URL")
-    front_php_port = os.getenv("FRONT_PHP_PORT")
 
     jwt_token = parse_qs(parsed_url.query)['jwt_token'][0]
 
@@ -273,7 +271,7 @@ def check_auth_token(url):
 
     if not jwt_token:
         logger.info("no token")
-        app.layout = html.Div([html.A(href=f"{instance_protocol}://{instance_url}:{front_php_port}/logout", target="_top", children="No Token, session closed, connection required.")])
+        app.layout = html.Div([html.A(href=f"{instance_url}/logout", target="_top", children="No Token, session closed, connection required.")])
         return "-1", "none", "none", "no token"
     #try:
     payload = decode_token(jwt_token)

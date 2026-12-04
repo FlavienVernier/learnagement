@@ -32,7 +32,7 @@ class ComposeConfig:
     backend_port: str
     backend_docker_port: str
     instance_protocol: str
-    instance_url: str
+    instance_host: str
     ssl_internal_dir: str
     docker_ssl_internal_dir: str
     ssl_external_dir: str
@@ -77,7 +77,7 @@ class ComposeConfig:
             backend_port=envs("BACKEND_PYTHON_PORT"),
             backend_docker_port=envs("BACKEND_PYTHON_DOCKER_PORT"),
             instance_protocol=envs("INSTANCE_PROTOCOL"),
-            instance_url=envs("INSTANCE_URL"),
+            instance_host=envs("INSTANCE_HOST"),
             ssl_internal_dir=envs("SSL_INTERNAL_DIR"),
             docker_ssl_internal_dir=envs("DOCKER_SSL_INTERNAL_DIR"),
             ssl_external_dir=envs("SSL_EXTERNAL_DIR"),
@@ -237,7 +237,7 @@ def _traefik_labels(cfg, name, subdomain, port, scheme, auth=False) -> str:
     if not cfg.traefik:
         return ""
     router = f"{name}_{cfg.instance}"
-    rules = [f"`{subdomain}.{cfg.domain}`", f"`{subdomain}.{cfg.instance_url}`"]
+    rules = [f"`{subdomain}.{cfg.domain}`", f"`{subdomain}.{cfg.instance_host}`"]
     labels = [
         "traefik.enable=true",
         f"traefik.http.routers.{router}.rule={' || '.join(f'Host({r})' for r in rules)}",

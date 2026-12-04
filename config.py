@@ -12,6 +12,10 @@ NC = "\033[0m"  # No color
 #containers_system = ["docker", "backend_python", ] # system docker
 #containers_prod = ["front_PHP", "front_DashPlotly", ] # available in prod and dev
 #containers_dev = ["front_NextJS", ] # available only in dev
+"""
+" WARNING
+" ia container is not implemented yet
+"""
 containers = {
     "dev":[ "data_mysql",
             "phpmyadmin",
@@ -28,6 +32,12 @@ containers = {
             "front_php",
             "front_dashplotly",
             ],
+    "ia":[ "data_mysql",
+            "phpmyadmin",
+            "backend_python",
+            "front_php",
+            "front_dashplotly",
+           ],
 }
 container_app_dirs = {
         "socket_proxy_tecnativa": None,
@@ -40,4 +50,6 @@ container_app_dirs = {
         "front_nextjs": "front_NextJS",
 }
 
-envs = {"dev", "prod"} # Lower case
+envs = {"dev", "prod", "ia"} # Lower case
+prod_envs = {"prod"}
+dev_envs = {"dev", "ia"}

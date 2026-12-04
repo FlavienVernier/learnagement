@@ -117,7 +117,7 @@ def _traefik_san_entries() -> tuple[list[str], list[str]]:
             dns_names.add(f"*.{host}")   # couvre www.<host>, dash.<host>, phpmyadmin.<host>
 
     add_host(os.getenv("DOMAIN"))
-    add_host(os.getenv("INSTANCE_URL"))
+    add_host(os.getenv("INSTANCE_HOST"))
 
     instance_ip = os.getenv("INSTANCE_IP")
     if instance_ip:
@@ -334,7 +334,7 @@ if __name__ == "__main__":
     mode = (os.getenv("TRAEFIK_MODE") or ("none" if env == "dev" else "local")).strip().lower()
 
     generate_internal_cert()
-    generate_external_cert(domain=os.environ["INSTANCE_URL"], public_ip=os.environ["INSTANCE_IP"])
+    generate_external_cert(domain=os.environ["INSTANCE_HOST"], public_ip=os.environ["INSTANCE_IP"])
 
     # Traefik en mode local : cert signé par la CA locale (le mode 'domain' utilise Let's Encrypt)
     if mode == "local":

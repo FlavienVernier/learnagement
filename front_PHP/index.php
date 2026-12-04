@@ -69,7 +69,7 @@
 
             //getLogger()->info("CAS Login");
 
-            $serviceUrl = getenv("FRONT_PHP_PROTOCOL") . "://" . getenv("INSTANCE_URL") . "/";
+            $serviceUrl = getenv("INSTANCE_URL") . "/";
             $casData = validateCasTicket($_GET['ticket'], $serviceUrl);
 
             if ($casData === null) {

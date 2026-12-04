@@ -19,7 +19,7 @@ from click_default_group import DefaultGroup
 
 from docker import __is_traefik_up, __get_traefik_urls, __wait_for_mysql_healthy__
 #from dotenv import load_dotenv
-from env import propagate_env, remove_env_file, load_env
+from env import propagate_env, remove_env_file, load_env, previous_env
 from git import __get_git_branch
 from pwdlib import PasswordHash
 from pwdlib.hashers.bcrypt import BcryptHasher
@@ -84,7 +84,7 @@ async def __log_access_urls__():
             return
         logging.warning(f"{YELLOW}Traefik is up but no routers found, falling back to dev URLs{NC}")
 
-    logging.info(f"{GREEN}Web Apps runs on: {os.environ['INSTANCE_PROTOCOL']}://{os.environ['INSTANCE_URL']}:{os.environ['FRONT_PHP_PORT']}{NC}")
+    logging.info(f"{GREEN}Web Apps runs on: {os.environ['INSTANCE_URL']}{NC}")
     logging.info(f"{GREEN}PHPMyAdmin runs on: http://127.0.0.1:{os.environ['PHPMYADMIN_PORT']}{NC}")
 
 #############################################################
@@ -321,27 +321,23 @@ def __validate_env__(ctx, param, value):
 #############################################################
 # Lernagement command options
 
-def __from_env__(env=None):
+def switch_to_env(env):
+
+    old_env = previous_env()["ENV"]
+    if env == old_env:
+        return
+
+    logging.info(f"{GREEN}Switch to env: {old_env} -> {env}{NC}")
+
+    compose_file = os.path.join("docker", "docker-compose.yml")
+    if os.path.exists(compose_file):
+        os.remove(compose_file)
+
+    os.remove(".env")
     load_env(env)
-    if env != os.environ["ENV"]:
+    propagate_env()
 
-        logging.info(f"{GREEN}Switch to env: {env}{NC}")
-
-        # remove configuration files that depends on .env
-        try:
-            os.remove(os.path.join("docker", "docker-compose.yml"))
-        except FileNotFoundError as e:
-            logging.exception(e)
-
-        remove_env_file()
-
-        load_env(env)
-
-
-        # Update .env for each sub-app
-        propagate_env()
-        logging.info(f"{YELLOW}Environment switched, restart required{NC}")
-        exit()
+    dotenv.load_dotenv(override=True)  # sinon les anciennes valeurs restent dans os.environ
 
 def __from_scratch__():
     """
@@ -390,19 +386,8 @@ def __from_scratch__():
 async def __start__(docker_option=None):
     dotenv.load_dotenv()
 
-    # Check if instance is not already running
-    if "COMPOSE_PROJECT_NAME" in os.environ.keys() and __is_compose_running(os.environ["COMPOSE_PROJECT_NAME"],
-                                                                            os.environ["DOCKER_COMPOSE_COMMAND"]):
-        logging.warning(f"{YELLOW}Instance already running{NC}")
-        return
-    #else first run or not running
-
     if not docker_option:
         docker_option = []
-
-    load_env(None)
-
-    dotenv.load_dotenv()
 
     __dbConfiguration__()
     __dbData_configuration__()
@@ -438,8 +423,6 @@ async def __start__(docker_option=None):
     # Waits all dockers healthy
     await docker.__wait_for_all_dockers_ready__()
 
-    #logging.info(f"{GREEN}Web Apps runs on: {os.environ['INSTANCE_PROTOCOL']}://{os.environ['INSTANCE_URL']}:{os.environ['FRONT_PHP_PORT']}{NC}")
-    #logging.info(f"{GREEN}PHPMyAdmin runs on: http://127.0.0.1:{os.environ['PHPMYADMIN_PORT']}{NC}")
     await __log_access_urls__()
     logging.info(f"{GREEN}Admin is deactivated by default{NC}")
 
@@ -505,9 +488,23 @@ def start(docker_options:str|None=None, restart:bool=False, rebuild:bool=False, 
         if from_scratch:
             __from_scratch__()
 
-        if env:
-            __from_env__(env)
-            rebuild = True
+        # if env:
+        #     __from_env__(env)
+        #     rebuild = True
+
+        if os.path.exists(".env"):
+            # Check if instance is not already running
+            old_envs = previous_env()
+            if "COMPOSE_PROJECT_NAME" in old_envs.keys() and __is_compose_running(old_envs["COMPOSE_PROJECT_NAME"],
+                                                                                    old_envs["DOCKER_COMPOSE_COMMAND"]):
+                logging.warning(f"{YELLOW}Instance already running{NC}")
+                return
+            if env and env != old_envs["ENV"]:
+                switch_to_env(env)
+                rebuild = True
+                load_env(env)
+        else:
+            load_env(env)
 
         dotenv.load_dotenv()
 

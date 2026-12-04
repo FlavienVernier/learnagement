@@ -4,7 +4,7 @@ import os
 import re
 import shutil
 
-
+import config
 import dotenv
 #from dotenv import dotenv_values
 #from sympy.polys.domains import domain
@@ -28,33 +28,68 @@ def __ask_traefik_mode() -> str:
             return mode
         print(f"{YELLOW}Invalid mode '{mode}', expected 'local' or 'domain'{NC}")
 
+############################
+# URLs publiques
+############################
 
-def __public_urls(env_vars: dict, env: str, traefik_mode: str | None) -> dict:
+
+# Fronts exposés : clé URL -> (clé port, clé sous-domaine, clé protocole)
+_FRONTS = {
+    "FRONT_PHP_URL":  ("FRONT_PHP_PORT",  "FRONT_PHP_SUBDOMAIN",  "FRONT_PHP_PROTOCOL"),
+    "FRONT_DASH_URL": ("FRONT_DASH_PORT", "FRONT_DASH_SUBDOMAIN", "DASH_PHP_PROTOCOL"),
+}
+
+
+def __require(env_vars: dict, key: str) -> str:
+    """Retourne env_vars[key] ou lève une erreur explicite si la clé est absente/vide."""
+    value = env_vars.get(key)
+    if not value:
+        raise ValueError(f"Variable d'environnement requise manquante pour construire les URLs : '{key}'")
+    return str(value)
+
+
+def __build_url(protocol: str, host: str, port: str | None = None) -> str:
+    """Construit une URL, en omettant le port s'il est absent ou par défaut (80/443)."""
+    if port:
+        return f"{protocol}://{host}:{port}"
+    return f"{protocol}://{host}"
+
+
+def __public_urls(env_vars: dict, env: str) -> dict:
     """
-    URLs canoniques publiques des fronts (celles que les apps utilisent pour
-    générer leurs liens absolus, redirections, cookies, ...).
+    Calcule les URLs publiques réellement utilisables (protocole inclus) :
 
-      dev          : http://<host>:<port>
-      prod/local   : https://<host>:<port>       (accès par port, sans DNS)
-      prod/domain  : https://<sous-domaine>.<DOMAIN>
+      dev / autres : http://<host>:<port>
+      prod/local   : https://<host>:<port>          (accès par port, sans DNS)
+      prod/domain  : https://<sous-domaine>.<DOMAIN> (INSTANCE_URL : https://<DOMAIN>)
 
-    En prod/local, l'accès par sous-domaine reste possible (routers Traefik),
-    mais l'URL canonique est celle par port car elle ne dépend pas du DNS.
+    Doit être appelée sur les variables FINALES (après fusion avec .env_<env>.env),
+    sinon un port surchargé par l'environnement spécifique serait ignoré.
+
+    Retourne aussi les variables *_PROTOCOL, cohérentes avec les URLs.
     """
-    host = env_vars["INSTANCE_URL"]
-    fronts = {
-        "FRONT_PHP_URL":  ("FRONT_PHP_PORT",  "FRONT_PHP_SUBDOMAIN"),
-        "FRONT_DASH_URL": ("FRONT_DASH_PORT", "FRONT_DASH_SUBDOMAIN"),
-    }
+    is_prod = env == "prod"
+    domain_mode = is_prod and env_vars.get("TRAEFIK_MODE") == "domain"
+    protocol = "https" if is_prod else "http"
 
-    urls = {}
-    for url_key, (port_key, subdomain_key) in fronts.items():
-        if env != "prod":
-            urls[url_key] = f"http://{host}:{env_vars[port_key]}"
-        elif traefik_mode == "domain":
-            urls[url_key] = f"https://{env_vars[subdomain_key]}.{env_vars['DOMAIN']}"
-        else:  # prod / local
-            urls[url_key] = f"https://{host}:{env_vars[port_key]}"
+    urls = {"INSTANCE_PROTOCOL": protocol}
+
+    if domain_mode:
+        domain = __require(env_vars, "DOMAIN")
+        urls["INSTANCE_URL"] = __build_url(protocol, domain)
+    else:
+        host = __require(env_vars, "INSTANCE_HOST")
+        urls["INSTANCE_URL"] = __build_url(protocol, host, env_vars.get("INSTANCE_PORT"))
+
+    for url_key, (port_key, subdomain_key, protocol_key) in _FRONTS.items():
+        urls[protocol_key] = protocol
+        if domain_mode:
+            fqdn = f"{__require(env_vars, subdomain_key)}.{__require(env_vars, 'DOMAIN')}"
+            urls[url_key] = __build_url(protocol, fqdn)
+        else:
+            urls[url_key] = __build_url(protocol,
+                                        __require(env_vars, "INSTANCE_HOST"),
+                                        __require(env_vars, port_key))
     return urls
 
 ############################
@@ -146,7 +181,7 @@ def __load_env_file(filepath: str) -> dict:
     env_vars = {}
 
     with open(filepath, 'r', encoding='utf-8') as f:
-        logging.info(f"load env {filepath}")
+        logging.info(f"load env {filepath} as dict")
         for line in f:
             line = line.strip()
 
@@ -211,8 +246,22 @@ def __set_env(env_vars: dict, filepath: str) -> dict:
     }
 
 
-def __generate_base_env(env: str):
+def __generate_base_env(env: str) ->dict :
+    """
+    Gènère la base de l'environnement à partir du fichier __env_skeleton.env.
+    Ce fichier définit les nom de toutes les variables qui existe dans learnagement et leur valeur par défaut si elles en ont
+
+    Les valeurs spécifique de l'environment choisi replaceront ou définiront les valeurs par défaut
+
+    :param env: environnement de déploiement, il en existe 2 par défaut dev et prod
+    :return: dictionnaire des variables d'environnement
+    """
     default_env_vars = __load_env_file("__env_skeleton.env")
+
+    if not os.path.exists(f".env_{env}.env") and os.path.exists(f"__env_default_{env}.env"):
+         shutil.copy(f"__env_default_{env}.env", f".env_{env}.env")
+    if os.path.exists(f".env_{env}.env"):
+        default_env_vars = __set_env(default_env_vars, f".env_{env}.env")
 
     # Instance
 
@@ -225,11 +274,11 @@ def __generate_base_env(env: str):
     default_env_vars["NEXTAUTH_SECRET"] = str(__generate_secret__( info = "NextAuth.js Generated Encryption Key").hex())
     default_env_vars["INTERNAL_PROXY_SECRET"] = str(__generate_secret__( info = "Proxy IP authentifie l'en-tête X-Client-IP").hex())
 
-    protocol = "http"
-    default_env_vars["FRONT_PHP_PROTOCOL"] = protocol
-    default_env_vars["DASH_PHP_PROTOCOL"] = protocol
-    default_env_vars["INSTANCE_PROTOCOL"] = protocol
-    default_env_vars["INSTANCE_IP"], default_env_vars["INSTANCE_URL"] = get_local_ip_and_hostname()
+    # protocol = "http"
+    # default_env_vars["FRONT_PHP_PROTOCOL"] = protocol
+    # default_env_vars["DASH_PHP_PROTOCOL"] = protocol
+    # default_env_vars["INSTANCE_PROTOCOL"] = protocol
+    default_env_vars["INSTANCE_IP"], default_env_vars["INSTANCE_HOST"] = get_local_ip_and_hostname()
 
     # MySQL
     default_env_vars["MYSQL_SERVER"] = f"learnagement_data_mysql_{instance_name}"
@@ -239,7 +288,7 @@ def __generate_base_env(env: str):
 
     # rod : Traefik, domaine, phpMyAdmin (BasicAuth Traefik)
     traefik_mode = None
-    if env == "prod":
+    if env in config.prod_envs:
         traefik_mode = __ask_traefik_mode()
         default_env_vars["TRAEFIK_MODE"] = traefik_mode
         if traefik_mode == "domain":
@@ -253,7 +302,7 @@ def __generate_base_env(env: str):
         default_env_vars["PMA_BASICAUTH"] = __generate_basic_auth(pma_user, pma_password)
 
     # URLs canoniques, calculées une seule fois selon le mode
-    default_env_vars.update(__public_urls(default_env_vars, env, traefik_mode))
+    default_env_vars.update(__public_urls(default_env_vars, env))
 
 
     #ToDo check if passwords are different if prod env
@@ -263,11 +312,6 @@ def __generate_base_env(env: str):
     default_env_vars["BACKEND_PYTHON_DOCKER_URL"] = f"learnagement_backend_python_{instance_name}"
 
     save_env_file(default_env_vars, filepath=".env.default")
-
-    if not os.path.exists(".env_dev.env"):
-        shutil.copy("__env_default_dev.env", ".env_dev.env")
-    if not os.path.exists(".env_prod.env"):
-        shutil.copy("__env_default_prod.env", ".env_prod.env")
 
     return __load_env_parts()
 
@@ -287,20 +331,20 @@ def propagate_env():
             logging.info(f"{GREEN}Copied: {source_path} -> {target_path}{NC}")
 
 def remove_env_file():
-        for container in containers[os.environ["ENV"]]:
-            if container_app_dirs[container]:
-                try:
-                    target_path = os.path.join(container_app_dirs[container], ".env")
-                    os.remove(target_path)
-                except FileNotFoundError as e:
-                    logging.exception(e)
+    for container in containers[os.environ["ENV"]]:
+        if container_app_dirs[container]:
+            try:
+                target_path = os.path.join(container_app_dirs[container], ".env")
+                os.remove(target_path)
+            except FileNotFoundError as e:
+                logging.exception(e)
 
-        try:
-            os.remove(".env")
-            os.remove(".env_dev.env")
-            os.remove(".env_prod.env")
-        except FileNotFoundError as e:
-            logging.exception(e)
+    try:
+        os.remove(".env")
+        os.remove(".env_dev.env")
+        os.remove(".env_prod.env")
+    except FileNotFoundError as e:
+        logging.exception(e)
 
 
 def load_env(env: str | None = None):
@@ -323,5 +367,15 @@ def load_env(env: str | None = None):
         save_env_file(env_vars, ".env")
     else:
         logging.info("environment already exists")
+
+    # ToDo remove next line, it's not generic
     propagate_env()
+
     dotenv.load_dotenv()
+
+def previous_env()->dict:
+    """
+    :return: env without loading environment
+    """
+    envs = __load_env_file(".env")
+    return envs
