@@ -41,7 +41,7 @@ try {
     );
 
     $response_json = json_decode($result['body'], true);
-    
+
     getLogger()->info("JWT key defined: " . (!empty($_ENV["JWT_SIGNING_KEY"]) ? "yes" : "NO"));
 
     if (($result['status'] ?? 0) === 429) {
