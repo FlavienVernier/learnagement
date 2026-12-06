@@ -48,3 +48,38 @@ def is_current_user_module_responsible(user, params) -> bool:
         allowedRolesRequester="connected_user",   # règle string : pas de récursion
     ))
     return bool(rows)
+
+def is_current_user_internship_responsible_for_student(user, params) -> bool:
+    """L'enseignant connecté a-t-il une responsabilité « stage » qui couvre
+    la filière et l'année de la promo réelle de l'étudiant ?"""
+    if user is None or user.main_role != "enseignant":
+        return False
+
+    id_etudiant = (params or {}).get("id_etudiant")
+    if id_etudiant is None:
+        return False
+
+    # imports locaux : dependencies -> checker -> rules -> predicates -> dependencies
+    from api.dependencies import db_request
+    from models.request import SQLRequest
+    from access_control.responsibilities import has_any_of_responsibilities
+    from access_control.types import Responsibility
+
+    rows = db_request(user, SQLRequest(
+        request="""
+            SELECT f.nom_filiere AS filiere, p.annee AS annee
+            FROM LNM_etudiant e
+            JOIN LNM_promo p   ON p.id_promo   = e.id_promo
+            JOIN LNM_filiere f ON f.id_filiere = p.id_filiere
+            WHERE e.id_etudiant = %(id_etudiant)s
+        """,
+        params={"id_etudiant": id_etudiant},
+        allowedRolesRequester="connected_user",   # règle string : pas de récursion
+    ))
+    if not rows:
+        return False  # étudiant inconnu
+
+    scope = {"filiere": rows[0]["filiere"], "annee": str(rows[0]["annee"])}
+    return has_any_of_responsibilities(
+        user, [Responsibility(type_objet="stage", dimensions=scope)]
+    )

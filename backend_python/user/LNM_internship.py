@@ -2,8 +2,9 @@ from api.dependencies import get_current_active_user, db_request
 from fastapi import Depends
 from models.request import SQLRequest
 from models.user import User
-from typing import Dict, Any
+from typing import Annotated, Dict, Any
 from user.LNM_etudiant import router
+from access_control.predicates import is_current_user_internship_responsible_for_student
 
 
 ######################################################
@@ -100,7 +101,7 @@ def post_etudiant_stage(
         },
         "allowedRolesRequester": {
             "roles": ["responsable_etudes"],
-            "any": [{"type_objet": "stage", "filiere": "any", "annee": "any"}],
+            "predicate": is_current_user_internship_responsible_for_student,
         }
     })
     return db_request(current_user, SQLRequest(**request))

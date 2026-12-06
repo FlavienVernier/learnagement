@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 from access_control.checker import check_access
 from api.dependencies import get_current_active_user
 from models.user import User
-from user import LNM_etudiant
+from user import LNM_etudiant, LNM_internship  # noqa: F401 (enregistre les routes stage)
 
 # ─────────────────────────────────────────────
 # Jeu de données
@@ -150,6 +150,7 @@ def db(monkeypatch):
         return rows
 
     monkeypatch.setattr(LNM_etudiant, "db_request", fake_db_request)
+    monkeypatch.setattr(LNM_internship, "db_request", fake_db_request)
     monkeypatch.setattr("api.dependencies.db_request", fake_db_request)  # pour les prédicats
     yield conn
     conn.close()
