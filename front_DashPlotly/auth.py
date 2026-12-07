@@ -51,6 +51,25 @@ def is_token_valid(token, leeway=30) -> bool:
     except jwt.InvalidTokenError:        # plus de `except:` nu
         return False
 
+AUTH_BOOTSTRAP_OUTPUT = "token.data"
+
+
+def callback_outputs(output: str) -> set[str]:
+    """
+    Extrait les sorties d'un callback Dash depuis le champ "output" de la requête.
+      - une sortie    : "id.prop"
+      - plusieurs     : "..id1.prop1...id2.prop2.."
+    Les suffixes "@hash" des sorties allow_duplicate sont retirés.
+    """
+    if not isinstance(output, str) or not output:
+        return set()
+    if output.startswith("..") and output.endswith(".."):
+        parts = output[2:-2].split("...")
+    else:
+        parts = [output]
+    return {part.split("@", 1)[0] for part in parts}
+
+
 class FlaskAuth(Dash):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -66,7 +85,10 @@ class FlaskAuth(Dash):
             data = request.get_json(silent=True) or {}
             output = data.get("output", "")
 
-            if output == "token.data":
+            # Le callback qui écrit dans 'token' (render_page) est exempté : c'est lui qui pose
+            # session["token"] à partir du jwt_token de l'URL, qu'il valide lui-même (decode_token).
+            # Il a plusieurs sorties, donc on teste l'appartenance et non l'égalité.
+            if AUTH_BOOTSTRAP_OUTPUT in callback_outputs(output):
                 return None
 
             if not is_token_valid(session.get("token")):
