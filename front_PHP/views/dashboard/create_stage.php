@@ -83,7 +83,7 @@
                                 Nature du stage <span class="text-red-500">*</span>
                             </label>
                             <input type="text" id="nature" name="nature" required
-                                    maxlength="150"
+                                    maxlength="50"
                                     placeholder="ex : Création d'un site web"
                                     value="<?= htmlspecialchars($_GET['nature'] ?? '') ?>"
                                     class="w-full text-sm text-[#0f2744] bg-slate-50 border border-black/10 rounded-lg px-3 py-2.5 outline-none focus:border-blue-500 focus:bg-white transition-colors placeholder-slate-400">
