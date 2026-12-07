@@ -2,14 +2,18 @@
 
 Chaque test charge sa propre instance du module, comme une copie du backend qui démarre. Deux instances reliées au
 même faux Redis (fakeredis) représentent deux copies du backend derrière le même Service Kubernetes.
+
+redis et fakeredis ne font pas partie des dépendances de Docker Compose (voir requirements-kubernetes.txt) : sans eux,
+ces tests sont ignorés. Pour les lancer :  pip install -r requirements-kubernetes.txt fakeredis
 """
 import importlib.util
 from pathlib import Path
 
-import fakeredis
 import pytest
-import redis
 from fastapi import HTTPException
+
+redis = pytest.importorskip("redis")
+fakeredis = pytest.importorskip("fakeredis")
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "auth" / "login_throttle.py"
 USER, IP = "alice@lnm.fr", "192.0.2.10"

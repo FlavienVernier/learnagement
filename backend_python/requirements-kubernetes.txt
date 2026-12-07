@@ -1,0 +1,6 @@
+# Dépendances installées en plus de requirements.txt, dans l'image Kubernetes seulement
+# (docker/kubernetes/backend/Dockerfile). Docker Compose ne les installe pas et n'en a pas besoin.
+
+# Compteurs de mots de passe faux partagés entre les copies du backend (auth/login_throttle.py),
+# utilisé seulement si REDIS_URL est défini.
+redis>=5.0,<8

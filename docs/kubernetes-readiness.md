@@ -34,16 +34,15 @@ connexion CAS est refusée jusqu'à ce que le responsable de la production y met
 | Backend (FastAPI) | Deployment + HPA (1→3) + Service ClusterIP + Job `backend-init` | ✅ 3 copies testées, 0 redémarrage ; limite de mots de passe faux partagée entre les copies (Redis) | vrais groupes CAS à renseigner |
 | Redis 7.4 | Deployment + Service interne | ✅ sessions PHP (base 0) et compteurs de mots de passe faux du backend (base 1) | aucune persistance (voulu) : un redémarrage déconnecte les utilisateurs PHP et remet les compteurs à zéro ; pas de mot de passe (protégé par les NetworkPolicy seulement) |
 | PHP / Apache | Deployment + HPA (1→4) + Service ClusterIP | ✅ connexion via la Gateway ; 1→4 copies sous charge | CAS réel (vrais groupes à renseigner, voir plus haut), TLS |
-| Next.js | Deployment + HPA (1→3) + Service ClusterIP | ✅ connexion (`POST /token` 200) | `/homepage` vide : bug applicatif (voir plus bas) |
-| Dash | Deployment + HPA (1→2) + Service ClusterIP | ⚠️ démarre, mais page vide | bug applicatif (voir plus bas) ; données `/data` non fournies |
+| Next.js | Deployment + HPA (1→3) + Service ClusterIP | ✅ connexion (`POST /token` 200) | `/homepage` vide : bug applicatif, hors périmètre pour le moment (voir plus bas) |
+| Dash | Deployment + HPA (1→2) + Service ClusterIP | ✅ page affichée après connexion depuis PHP | données `/data` non fournies |
 | metrics-server | installé une fois par cluster (`test-local.ps1` en local) | ✅ `kubectl top pods` | en production : celui du fournisseur, **sans** `--kubelet-insecure-tls` (option locale uniquement) |
 | Porte d'entrée | Gateway + 3 HTTPRoute (overlay local) | ✅ | nom de domaine, TLS, overlay production |
 | phpMyAdmin, service IA, Ollama | — | non déployés | décision d'exposition et d'authentification |
 
-Problèmes de l'application, présents aussi sous Docker Compose (donc pas dus à Kubernetes) :
-- **Dash, page vide** : les callbacks sont refusés (401) à cause de `front_DashPlotly/auth.py`
-  (`if output == "token.data"`).
+Problème de l'application, présent aussi sous Docker Compose (donc pas dû à Kubernetes) :
 - **Next.js `/homepage` sans données** : le front appelle encore les adresses de l'ancien backend PHP, supprimé.
+  Hors périmètre pour le moment (décision du responsable du projet).
 
 ## Ports
 

@@ -48,8 +48,9 @@ responsable.
 
 - [x] Connexion PHP et Next.js à travers la porte d'entrée.
 - [x] Sessions PHP partagées dans Redis : un utilisateur reste connecté quelle que soit la copie de PHP qui répond.
-- [ ] Dash : corriger le bug applicatif de `front_DashPlotly/auth.py` (page vide, 401).
-- [ ] Next.js : adapter `/homepage` au backend actuel (il appelle encore l'ancien backend PHP).
+- [x] Dash : page affichée après connexion (correction de `front_DashPlotly/auth.py` reprise de la branche `dev`).
+- [ ] Next.js : adapter `/homepage` au backend actuel (il appelle encore l'ancien backend PHP). Hors périmètre pour
+  le moment (décision du responsable du projet).
 - [ ] CAS réel côté PHP (aujourd'hui `CAS_MOCK_ENABLED=true` en local) ; `CAS_MOCK_ENABLED` doit valoir `false`
   en production (aucune garde dans le code).
 

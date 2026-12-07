@@ -610,6 +610,29 @@ def main() -> None:
                 and "tcp://redis:6379" in dockerfile_text,
                 "front-php: Dockerfile must store PHP sessions in the shared Redis Service",
             )
+        if name == "backend":
+            # REDIS_URL makes login_throttle.py import the redis client: it must be in the Kubernetes image, while
+            # Docker Compose (backend_python/requirements.txt) must not need it.
+            extra_requirements = ROOT / "backend_python" / "requirements-kubernetes.txt"
+            require(
+                extra_requirements.is_file()
+                and any(
+                    line.strip().startswith("redis")
+                    for line in extra_requirements.read_text(encoding="utf-8").splitlines()
+                ),
+                "backend: backend_python/requirements-kubernetes.txt must list the redis client",
+            )
+            require(
+                "-r requirements-kubernetes.txt" in "\n".join(dockerfile_lines),
+                "backend: Kubernetes Dockerfile must install requirements-kubernetes.txt (redis client)",
+            )
+            require(
+                not any(
+                    line.strip().startswith("redis")
+                    for line in (ROOT / "backend_python" / "requirements.txt").read_text(encoding="utf-8").splitlines()
+                ),
+                "backend: redis must stay out of requirements.txt (Docker Compose would have to download it)",
+            )
         container = by_key[("Deployment", name)]["spec"]["template"]["spec"]["containers"][0]
         require(
             any(item["containerPort"] == port for item in container.get("ports", [])),

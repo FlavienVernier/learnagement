@@ -299,17 +299,23 @@ eux n'étaient pas transmis au backend dans Kubernetes :
   compteurs : **5 essais restent 5 essais, quel que soit le nombre de copies**. Les règles (5 / 30 essais, délais,
   oubli après 1 h) ne changent pas, ni l'appel depuis `authenticate_lnm.py`.
   - Sans `REDIS_URL` (**Docker Compose**, une seule copie), le comportement est exactement l'ancien : compteurs en
-    mémoire. Aucun fichier Docker Compose n'est modifié.
+    mémoire. Aucun fichier Docker Compose n'est modifié, et ses dépendances (`backend_python/requirements.txt`,
+    `requirements-dev.txt`) non plus : en développement, Compose installe ses dépendances au démarrage du conteneur,
+    et un paquet de plus l'obligerait à le télécharger, donc à avoir internet.
   - Si Redis ne répond pas, le backend revient aux compteurs en mémoire et écrit « Redis injoignable » dans ses logs
     (au plus une fois par minute) : la protection est moins bonne pendant la panne, mais jamais désactivée.
   - Les compteurs sont dans la base Redis **1**, séparée des sessions PHP (base 0), et s'effacent seuls après 1 h
     sans nouvel échec.
-- `backend_python/requirements.txt` : bibliothèque `redis` (chargée seulement si `REDIS_URL` est défini).
-  Nouveau `backend_python/tests/test_login_throttle.py` (avec `fakeredis`, un faux Redis en mémoire) : règles de
+- Nouveau `backend_python/requirements-kubernetes.txt` : bibliothèque `redis`, installée **seulement** dans l'image
+  Kubernetes (`docker/kubernetes/backend/Dockerfile`), et chargée seulement si `REDIS_URL` est défini.
+- Nouveau `backend_python/tests/test_login_throttle.py` (avec `fakeredis`, un faux Redis en mémoire) : règles de
   blocage, partage entre 3 copies, survie au redémarrage d'une copie, comportement Docker Compose, panne de Redis.
+  Sans `redis` ni `fakeredis` (cas de Docker Compose), ces tests sont ignorés. Pour les lancer :
+  `pip install -r backend_python/requirements-kubernetes.txt fakeredis`.
 - Kubernetes : `base/backend.yaml` donne `REDIS_URL=redis://redis:6379/1` au backend ; `base/networkpolicy.yaml`
   autorise le backend à joindre Redis (entrée de Redis et sortie du backend, port 6379). `validate_base.py` vérifie
-  ces trois points ; 19 manifestes volontairement cassés sont refusés.
+  ces trois points, ainsi que la présence de `redis` dans l'image Kubernetes et son **absence** de
+  `requirements.txt` ; 19 manifestes volontairement cassés sont refusés.
 
 ---
 
@@ -372,13 +378,15 @@ Le résultat indique les connexions réussies, les temps de réponse et les **se
 
 ### Dans l'application (présents aussi sous Docker Compose : à corriger par l'équipe, pas par Kubernetes)
 
-La branche `feature/orchestration` contient la `dev` de l'équipe du 27/11/2026. Deux régressions y ont été
-identifiées ; elles sont **indépendantes de Kubernetes** (reproduites sous Docker Compose) :
+Ces problèmes sont **indépendants de Kubernetes** : ils se reproduisent sous Docker Compose.
 
-| Symptôme | Cause | Commit d'origine |
+| Symptôme | Cause | État |
 |---|---|---|
-| **Dash : page vide** (callbacks refusés en 401) | `front_DashPlotly/auth.py` : `if output == "token.data"` au lieu de `"token.data" in output`. Le callback qui enregistre le jeton a 5 sorties, il est donc bloqué | `e878a4ee` « add docker proxy traefik » |
-| **Next.js `/homepage` sans données** (404) | le front Next.js appelle encore les adresses de l'ancien backend PHP (`/list/listUserFilieres`, `/select/selectChargeEnseignant`…), supprimé | `b00df00b` « remove deprecated phpbackend » |
+| **Next.js `/homepage` sans données** (404) | le front Next.js appelle encore les adresses de l'ancien backend PHP (`/list/listUserFilieres`, `/select/selectChargeEnseignant`…), supprimé (commit `b00df00b` « remove deprecated phpbackend ») | **hors périmètre pour le moment** (décision du responsable du projet) : les pages concernées attendent les routes équivalentes du backend Python |
+
+Dash : la page n'est plus vide. Le contrôle d'accès de `front_DashPlotly/auth.py` bloquait le callback qui enregistre
+le jeton (il a 5 sorties et le contrôle attendait exactement `"token.data"`) ; la correction de la branche `dev`
+(commit `6b6e9d6b`), qui vérifie que `token.data` **fait partie** des sorties, a été reprise dans ce fichier.
 
 Autres comportements de l'application, normaux :
 - Next.js a **sa propre connexion** : le jeton `?jwt_token=` envoyé par PHP n'est pas lu, il faut se reconnecter

@@ -21,6 +21,9 @@ Particularités :
 - **Backend** : dans Kubernetes, la commande par défaut n'est pas utilisée. Le Deployment lance
   `uvicorn app:app --host 0.0.0.0 --port 4000` (l'API seule) et le Job `backend-init` lance `python init.py`
   (création des vues SQL, une seule fois). Voir [`kubernetes/base/README.md`](../../kubernetes/base/README.md#backend-et-job-backend-init).
+  L'image installe `backend_python/requirements.txt` **et** `backend_python/requirements-kubernetes.txt` (client
+  `redis` pour les compteurs de mots de passe faux partagés entre les copies). Ce second fichier n'est pas utilisé
+  par Docker Compose.
 - **PHP** : écoute sur 8080 pour pouvoir tourner sans root. Installe `mysqli` (curl, dom, simplexml et xml sont déjà
   dans l'image officielle `php:8.5`) et l'extension `redis`. Les sessions PHP sont enregistrées dans Redis
   (`session.save_handler = redis`, `session.save_path = tcp://redis:6379?prefix=learnagement_sess:`, fichier

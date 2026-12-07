@@ -2,8 +2,9 @@
 FROM python:3.14-slim AS dependencies
 
 WORKDIR /build
-COPY backend_python/requirements.txt ./requirements.txt
-RUN python -m pip install --no-cache-dir --prefix=/install -r requirements.txt
+COPY backend_python/requirements.txt backend_python/requirements-kubernetes.txt ./
+# requirements-kubernetes.txt: extra packages for Kubernetes only (redis client for the shared login counters).
+RUN python -m pip install --no-cache-dir --prefix=/install -r requirements.txt -r requirements-kubernetes.txt
 
 FROM python:3.14-slim
 
