@@ -66,6 +66,7 @@ def import_apps():
     from app14_check_administratif import app14_administratif_layout, register_callbacks as register_callbacks_app14_administratif    
     #from apc_dash.apc_hub import apc_hub_layout, register_apc_hub_callbacks
     from app15_etudiants_administratif import app15_administratif_layout, register_callbacks as register_callbacks_app15_administratif
+    from app16_maquette_administratif import app16_administratif_layout, register_callbacks as register_callbacks_app16_administratif
 
     return {
         'app2': (app2_layout, register_callbacks_app2),
@@ -89,6 +90,7 @@ def import_apps():
         'app14_administratif': (app14_administratif_layout, register_callbacks_app14_administratif),
         #'apc20_hub': (apc_hub_layout, register_apc_hub_callbacks),
         'app15_administratif': (app15_administratif_layout, register_callbacks_app15_administratif),
+        'app16_administratif': (app16_administratif_layout, register_callbacks_app16_administratif),
     }
 
 LOGO = "https://placehold.co/100x100"
@@ -106,6 +108,7 @@ menu_items = {
         ('Charge enseignant', 'app7_administratif'),
         ('Approche par compétences', 'apc20_hub'),
         ('Gestion des étudiants', 'app15_administratif'),
+        ('Maquette vs fichier', 'app16_administratif'),
     ],
     'enseignant': [
         ('Vue modules', 'app5_enseignant_view'),
@@ -116,6 +119,7 @@ menu_items = {
         ('Notes', 'app4_enseignant'),
         ('Charge de travail', 'app7_enseignant'),
         ('Tutorat stages', 'app10_enseignant'),
+        ('Maquette vs fichier', 'app16_administratif'),  # responsables de filière (filtré par le backend)
         ('Approche par compétences', 'apc20_hub'),
       
     ],

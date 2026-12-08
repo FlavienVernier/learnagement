@@ -90,3 +90,28 @@ def internship_responsibility_covers(user, filiere, annee) -> bool:
     return has_any_of_responsibilities(
         user, [Responsibility(type_objet="stage", dimensions=scope)]
     )
+
+
+def is_current_user_filiere_responsible(user, params) -> bool:
+    """L'utilisateur a-t-il une responsabilité « filiere » qui couvre la filière
+    demandée (params["nom_filiere"]) ?"""
+    if user is None:
+        return False
+
+    nom_filiere = (params or {}).get("nom_filiere")
+    if not nom_filiere:
+        return False
+
+    return filiere_responsibility_covers(user, nom_filiere)
+
+
+def filiere_responsibility_covers(user, filiere) -> bool:
+    """Une responsabilité « filiere » de l'utilisateur couvre-t-elle cette filière ?
+    Une responsabilité sans dimension (ou de type « all ») couvre toutes les filières ;
+    une responsabilité restreinte à une année ne couvre pas la filière entière."""
+    from access_control.responsibilities import has_any_of_responsibilities
+    from access_control.types import Responsibility
+
+    return has_any_of_responsibilities(
+        user, [Responsibility(type_objet="filiere", dimensions={"filiere": str(filiere)})]
+    )
