@@ -20,14 +20,14 @@ requests = {"check": {}, "struct": {}, "api": {}}
 Return table without secondary key, that's prohibited by the framework
 '''
 requests["check"]["table_without_secondary_K"] = f"""
-    SELECT DISTINCT `TABLE_NAME` 
-    FROM `information_schema`.`KEY_COLUMN_USAGE`
-    WHERE `TABLE_SCHEMA` =  '""" + os.getenv("MYSQL_DB") + """'
-        and `TABLE_NAME` not in 
-            (SELECT `TABLE_NAME` AS `TABLE_NAME`
-            FROM `information_schema`.`KEY_COLUMN_USAGE`
-            WHERE `TABLE_SCHEMA` = '""" + os.getenv("MYSQL_DB") + """'
-                AND `CONSTRAINT_NAME` = 'SECONDARY');"""
+    SELECT DISTINCT TABLE_NAME 
+    FROM information_schema.KEY_COLUMN_USAGE
+    WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
+        and TABLE_NAME not in 
+            (SELECT TABLE_NAME AS "TABLE_NAME"
+            FROM information_schema.KEY_COLUMN_USAGE
+            WHERE TABLE_SCHEMA = '""" + os.getenv("MYSQL_DB") + """'
+                AND CONSTRAINT_NAME = 'SECONDARY');"""
 
 ''' 
 Return table with error in there primary key name. 
@@ -35,14 +35,14 @@ According to the framework, the table XXXX_name has id_name as primary key.
 '''
 requests["check"]["primaryK_namming_error"] = f"""
     SELECT DISTINCT TABLE_NAME, COLUMN_NAME, TRIM( SUBSTR(TABLE_NAME, LOCATE('_', TABLE_NAME)) ), TRIM( SUBSTR(COLUMN_NAME, LOCATE('_', COLUMN_NAME)) )
-    FROM `information_schema`.`KEY_COLUMN_USAGE`
-    WHERE `TABLE_SCHEMA` =  '""" + os.getenv("MYSQL_DB") + """'
-        AND `CONSTRAINT_NAME` LIKE "PRIMARY"
+    FROM information_schema.KEY_COLUMN_USAGE
+    WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
+        AND CONSTRAINT_NAME LIKE "PRIMARY"
         AND TABLE_NAME IN 
             (SELECT DISTINCT TABLE_NAME
-            FROM `information_schema`.`KEY_COLUMN_USAGE`
-            WHERE `TABLE_SCHEMA` =  '""" + os.getenv("MYSQL_DB") + """'
-                AND `CONSTRAINT_NAME` LIKE "PRIMARY"
+            FROM information_schema.KEY_COLUMN_USAGE
+            WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
+                AND CONSTRAINT_NAME LIKE "PRIMARY"
             GROUP BY TABLE_NAME
             HAVING COUNT(*)=1)
                 AND TRIM( SUBSTR(TABLE_NAME, LOCATE('_', TABLE_NAME)) ) != TRIM( SUBSTR(COLUMN_NAME, LOCATE('_', COLUMN_NAME)) );"""
@@ -58,50 +58,50 @@ Return transition tables, according to the framwork table that primary keys are 
 Note: these attributs can be checked if they are foreign keys 
 '''
 requests["struct"]["link_table"] = f"""
-    SELECT `TABLE_NAME` AS `TABLE_NAME`
-    FROM `information_schema`.`KEY_COLUMN_USAGE`
-    WHERE `TABLE_SCHEMA` =  '""" + os.getenv("MYSQL_DB") + """'
-        AND `CONSTRAINT_NAME` = 'PRIMARY'
-    GROUP BY `TABLE_NAME`
+    SELECT TABLE_NAME AS "TABLE_NAME"
+    FROM information_schema.KEY_COLUMN_USAGE
+    WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
+        AND CONSTRAINT_NAME = 'PRIMARY'
+    GROUP BY TABLE_NAME
     HAVING count(0) >= 2;"""
 
 ''' 
 Return linked table that are not transition tables
 '''
 requests["struct"]["linked_table"] = f"""
-    SELECT DISTINCT `TABLE_NAME`
-    FROM `information_schema`.`KEY_COLUMN_USAGE`
-    WHERE `TABLE_SCHEMA` =  '""" + os.getenv("MYSQL_DB") + """'
-        AND `CONSTRAINT_NAME` LIKE "FK%"
-        AND `TABLE_NAME` NOT IN
-            (SELECT `TABLE_NAME` AS `TABLE_NAME`
-            FROM `information_schema`.`KEY_COLUMN_USAGE`
-            WHERE `TABLE_SCHEMA` =  '""" + os.getenv("MYSQL_DB") + """'
-                AND `CONSTRAINT_NAME` = 'PRIMARY'
-            GROUP BY `TABLE_NAME`
+    SELECT DISTINCT TABLE_NAME
+    FROM information_schema.KEY_COLUMN_USAGE
+    WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
+        AND CONSTRAINT_NAME LIKE "FK%"
+        AND TABLE_NAME NOT IN
+            (SELECT TABLE_NAME AS "TABLE_NAME"
+            FROM information_schema.KEY_COLUMN_USAGE
+            WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
+                AND CONSTRAINT_NAME = 'PRIMARY'
+            GROUP BY TABLE_NAME
             HAVING count(0) >= 2);"""
 
 ''' 
 Return leaf table: witout foreign keys
 '''
 requests["struct"]["leaf_table"] = f"""
-    SELECT DISTINCT `TABLE_NAME` AS `TABLE_NAME`
-    FROM `information_schema`.`KEY_COLUMN_USAGE`
-    WHERE `TABLE_SCHEMA` =  '""" + os.getenv("MYSQL_DB") + """'
-    AND `TABLE_NAME` NOT IN
-        (SELECT `TABLE_NAME`
-        FROM `information_schema`.`KEY_COLUMN_USAGE`
-        WHERE `TABLE_SCHEMA` = '""" + os.getenv("MYSQL_DB") + """'
-            AND `CONSTRAINT_NAME` LIKE "FK%")"""
+    SELECT DISTINCT TABLE_NAME AS "TABLE_NAME"
+    FROM information_schema.KEY_COLUMN_USAGE
+    WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
+    AND TABLE_NAME NOT IN
+        (SELECT TABLE_NAME
+        FROM information_schema.KEY_COLUMN_USAGE
+        WHERE TABLE_SCHEMA = '""" + os.getenv("MYSQL_DB") + """'
+            AND CONSTRAINT_NAME LIKE "FK%")"""
 
 ''' 
 Return links from TABLE_NAME to REFFERENCED_TABLE_NAME
 '''
 requests["struct"]["link"] = f"""
     SELECT DISTINCT TABLE_NAME, REFERENCED_TABLE_NAME
-    FROM `information_schema`.`KEY_COLUMN_USAGE`
-    WHERE `TABLE_SCHEMA` =  '""" + os.getenv("MYSQL_DB") + """'
-        AND `CONSTRAINT_NAME` LIKE "FK%";"""
+    FROM information_schema.KEY_COLUMN_USAGE
+    WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
+        AND CONSTRAINT_NAME LIKE "FK%";"""
 
 
 requests["api"]["primary_key"] = f"""
@@ -293,8 +293,8 @@ def build_secondary_key_request(conn, table):
     # build the final SQL query
     secondary_key_request = f"""
         CREATE OR REPLACE VIEW ExplicitSecondaryKs_{table} AS
-        SELECT {table}.{primary_key_field} AS id,
-               CONCAT_WS(' ', {select_fields}) AS ExplicitSecondaryK,
+        SELECT {table}.{primary_key_field} AS "id",
+               CONCAT_WS(' ', {select_fields}) AS "ExplicitSecondaryK",
                {select_prim_fields}
         FROM {from_clause}
     """

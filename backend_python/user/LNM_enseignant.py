@@ -26,11 +26,11 @@ def enseignants(
 ):
     request = {
         "request" : """
-                        SELECT LNM_enseignant.`id_enseignant`, 
-                               LNM_enseignant.`prenom`, 
-                               LNM_enseignant.`nom`, 
-                               LNM_enseignant.`mail`, 
-                               LNM_enseignant.`statut`, 
+                        SELECT LNM_enseignant.id_enseignant, 
+                               LNM_enseignant.prenom, 
+                               LNM_enseignant.nom, 
+                               LNM_enseignant.mail, 
+                               LNM_enseignant.statut, 
                                ExplicitSecondaryKs_LNM_enseignant.ExplicitSecondaryK
                         FROM LNM_enseignant 
                         JOIN ExplicitSecondaryKs_LNM_enseignant ON ExplicitSecondaryKs_LNM_enseignant.id_enseignant = LNM_enseignant.id_enseignant
@@ -50,12 +50,12 @@ def enseignants_responsabilities(
     request = {
         "request" : """
                         SELECT
-                            CONCAT(`LNM_enseignant`.`prenom`,' ',`LNM_enseignant`.`nom`) AS `responsable`,
-                            COUNT(`MAQUETTE_module`.`id_module`) AS `responsabilite`,
-                            GROUP_CONCAT(distinct `MAQUETTE_module`.`code_module` separator ', ') AS `modules`
-                        FROM `LNM_enseignant`
-                        JOIN `MAQUETTE_module` ON `MAQUETTE_module`.`id_responsable` = `LNM_enseignant`.`id_enseignant`
-                        GROUP BY `LNM_enseignant`.`nom`, `LNM_enseignant`.`prenom`;
+                            CONCAT(LNM_enseignant.prenom,' ',LNM_enseignant.nom) AS responsable,
+                            COUNT(MAQUETTE_module.id_module) AS responsabilite,
+                            GROUP_CONCAT(distinct MAQUETTE_module.code_module separator ', ') AS modules
+                        FROM LNM_enseignant
+                        JOIN MAQUETTE_module ON MAQUETTE_module.id_responsable = LNM_enseignant.id_enseignant
+                        GROUP BY LNM_enseignant.nom, LNM_enseignant.prenom;
                     """,
         "allowedRolesRequester" : ["connected_user"],
     }
@@ -136,18 +136,18 @@ def get_etudiants_stages(
 ):
     request = {
         "request" : """
-            SELECT LNM_stage.`id_stage`, 
+            SELECT LNM_stage.id_stage, 
                    ExplicitSecondaryKs_LNM_etudiant.ExplicitSecondaryK AS "étudiant", 
                    ExplicitSecondaryKs_LNM_promo.ExplicitSecondaryK AS "promo", 
-                   LNM_stage.`entreprise`, 
-                   LNM_stage.`intitulé`, 
-                   LNM_stage.`description`, 
-                   LNM_stage.`ville`, 
-                   DATE_FORMAT(LNM_stage.`date_debut`, '%Y-%m-%dT%H:%i') AS date_debut, 
-                   DATE_FORMAT(LNM_stage.`date_fin`, '%Y-%m-%dT%H:%i') AS date_fin, 
-                   LNM_stage.`nature`, 
+                   LNM_stage.entreprise, 
+                   LNM_stage.intitule, 
+                   LNM_stage.description, 
+                   LNM_stage.ville, 
+                   DATE_FORMAT(LNM_stage.date_debut, '%Y-%m-%dT%H:%i') AS date_debut, 
+                   DATE_FORMAT(LNM_stage.date_fin, '%Y-%m-%dT%H:%i') AS date_fin, 
+                   LNM_stage.nature, 
                    ExplicitSecondaryKs_LNM_enseignant.ExplicitSecondaryK AS "enseignant"
-            FROM `LNM_stage` 
+            FROM LNM_stage 
                      JOIN LNM_etudiant ON LNM_etudiant.id_etudiant = LNM_stage.id_etudiant
                      LEFT JOIN LNM_enseignant ON LNM_enseignant.id_enseignant = LNM_stage.id_enseignant
                      JOIN ExplicitSecondaryKs_LNM_promo ON ExplicitSecondaryKs_LNM_promo.id_promo = LNM_etudiant.id_promo

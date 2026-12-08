@@ -139,7 +139,7 @@ def analyse_import(payload: StudentsImportPayload,
 def run_import(payload: StudentsImportPayload, current_user: User) -> dict:
     """
     Tout ou rien : la transaction (db.connection.get_connection) est validée à la sortie du
-    `with`, annulée si une requête échoue (ex. doublon détecté par la BD).
+    'with', annulée si une requête échoue (ex. doublon détecté par la BD).
     Le rôle est contrôlé par db_request dès la première lecture, avant toute écriture.
     """
     with get_connection() as conn:

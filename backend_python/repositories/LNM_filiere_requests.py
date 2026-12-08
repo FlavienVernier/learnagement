@@ -64,14 +64,14 @@ __requests = {
         "description": "Return the DAGs",
         "auth":    False,   # ← endpoint anonyme
         "request": """SELECT
-            `APC_competence`.`id_competence` AS `id_competence`,
-            `APC_competence`.`code_competence` AS `code_competence`,
-            `APC_competence`.`libelle_competence` AS `libelle_competence`,
-            `APC_competence`.`description` AS `description_competence`
-            FROM `APC_competence_as_filiere_as_statut`
-            JOIN `APC_competence` ON `APC_competence_as_filiere_as_statut`.`id_competence` = `APC_competence`.`id_competence`
-            JOIN `LNM_filiere` ON `APC_competence_as_filiere_as_statut`.`id_filiere` = `LNM_filiere`.`id_filiere`
-            WHERE `nom_filiere` = %(nom_filiere)s""",
+            APC_competence.id_competence AS id_competence,
+            APC_competence.code_competence AS code_competence,
+            APC_competence.libelle_competence AS libelle_competence,
+            APC_competence.description AS description_competence
+            FROM APC_competence_as_filiere_as_statut
+            JOIN APC_competence ON APC_competence_as_filiere_as_statut.id_competence = APC_competence.id_competence
+            JOIN LNM_filiere ON APC_competence_as_filiere_as_statut.id_filiere = LNM_filiere.id_filiere
+            WHERE nom_filiere = %(nom_filiere)s""",
         "params": lambda nom_filiere: {"nom_filiere": nom_filiere},
         "allowedRolesRequester": "anonymous",
     },
@@ -81,7 +81,7 @@ __requests = {
         "summary": "DAGs",
         "description": "Return the DAGs",
         "auth":    False,   # ← endpoint anonyme
-        "request": """SELECT * FROM `APC_composante_essentielle` WHERE `id_competence` = %(id_competence)s""",
+        "request": """SELECT * FROM APC_composante_essentielle WHERE id_competence = %(id_competence)s""",
         "params": lambda id_competence: {"id_competence": id_competence},
         "allowedRolesRequester": "anonymous",
     },
@@ -128,8 +128,8 @@ __requests = {
         "description": "Return the list of promos",
         "auth":    True,
         "request" : """
-                        SELECT LNM_promo.`id_promo`, ExplicitSecondaryKs_LNM_promo.ExplicitSecondaryK AS promo
-                        FROM `LNM_promo`
+                        SELECT LNM_promo.id_promo, ExplicitSecondaryKs_LNM_promo.ExplicitSecondaryK AS promo
+                        FROM LNM_promo
                         JOIN ExplicitSecondaryKs_LNM_promo ON ExplicitSecondaryKs_LNM_promo.id_promo = LNM_promo.id_promo;
                     """,
         "allowedRolesRequester" : ["connected_user"],
@@ -144,13 +144,13 @@ __requests = {
         "request" : """
             SELECT 
                 LNM_stage.id_stage,
-                LNM_stage.`entreprise`, 
-                LNM_stage.`intitulé`, 
-                LNM_stage.`description`, 
-                LNM_stage.`ville`, 
-                DATE_FORMAT(LNM_stage.`date_debut`, '%Y-%m-%d') AS date_debut, 
-                DATE_FORMAT(LNM_stage.`date_fin`, '%Y-%m-%d') AS date_fin, 
-                LNM_stage.`nature`,
+                LNM_stage.entreprise, 
+                LNM_stage.intitule, 
+                LNM_stage.description, 
+                LNM_stage.ville, 
+                DATE_FORMAT(LNM_stage.date_debut, '%Y-%m-%d') AS date_debut, 
+                DATE_FORMAT(LNM_stage.date_fin, '%Y-%m-%d') AS date_fin, 
+                LNM_stage.nature,
                 ExplicitSecondaryKs_LNM_etudiant.ExplicitSecondaryK AS student_fullname,
                 LNM_etudiant.mail,
                 LNM_etudiant.id_etudiant,

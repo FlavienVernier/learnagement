@@ -27,13 +27,13 @@ def get_etudiants_stages(
         "request" : """
             SELECT 
                 LNM_stage.id_stage,
-                LNM_stage.`entreprise`, 
-                LNM_stage.`intitulé`, 
-                LNM_stage.`description`, 
-                LNM_stage.`ville`, 
-                DATE_FORMAT(LNM_stage.`date_debut`, '%Y-%m-%d') AS date_debut, 
-                DATE_FORMAT(LNM_stage.`date_fin`, '%Y-%m-%d') AS date_fin, 
-                LNM_stage.`nature`,
+                LNM_stage.entreprise, 
+                LNM_stage.intitule, 
+                LNM_stage.description, 
+                LNM_stage.ville, 
+                DATE_FORMAT(LNM_stage.date_debut, '%Y-%m-%d') AS date_debut, 
+                DATE_FORMAT(LNM_stage.date_fin, '%Y-%m-%d') AS date_fin, 
+                LNM_stage.nature,
                 ExplicitSecondaryKs_LNM_etudiant.ExplicitSecondaryK AS student_fullname,
                 LNM_etudiant.mail,
                 LNM_etudiant.id_etudiant,
@@ -109,14 +109,14 @@ def post_etudiant_stage(
         data['id_enseignant'] = 'null'
         request = {
             "request" : """ 
-                        INSERT INTO `LNM_stage` (`entreprise`, `intitulé`, `description`, `ville`, `date_debut`, `date_fin`, `nature`, `id_etudiant`) 
+                        INSERT INTO LNM_stage (entreprise, intitule, description, ville, date_debut, date_fin, nature, id_etudiant) 
                         VALUES (%(entreprise)s, %(intitule)s, %(description)s, %(ville)s, %(date_debut)s, %(date_fin)s, %(nature)s, %(id_etudiant)s)
             """,
         }
     else:
         request = {
             "request" : """ 
-                        INSERT INTO `LNM_stage` (`entreprise`, `intitulé`, `description`, `ville`, `date_debut`, `date_fin`, `nature`, `id_etudiant`, `id_enseignant`) 
+                        INSERT INTO LNM_stage (entreprise, intitule, description, ville, date_debut, date_fin, nature, id_etudiant, id_enseignant) 
                         VALUES (%(entreprise)s, %(intitule)s, %(description)s, %(ville)s, %(date_debut)s, %(date_fin)s, %(nature)s, %(id_etudiant)s, %(id_enseignant)s)
             """,
         }
@@ -157,7 +157,7 @@ def delete_etudiant_stage(
     # ToDo convert parameters to be SQLAlchemy Core compatible when it will be up
     request = {
         "request": """
-                   DELETE FROM `LNM_stage` WHERE `id_stage`= %(id_stage)s
+                   DELETE FROM LNM_stage WHERE id_stage = %(id_stage)s
                    """,
         "params": {
             "id_stage": id_stage,

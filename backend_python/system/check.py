@@ -13,7 +13,7 @@ router = APIRouter()
 
 requests = {
     "get_checkLNM_enseignant_sans_cours" : {
-        "request" : """SELECT LNM_enseignant.`prenom`, LNM_enseignant.`nom`, LNM_enseignant.`mail`, LNM_enseignant.`statut`, LNM_enseignant.`composante`
+        "request" : """SELECT LNM_enseignant.prenom, LNM_enseignant.nom, LNM_enseignant.mail, LNM_enseignant.statut, LNM_enseignant.composante
             FROM LNM_enseignant
             WHERE LNM_enseignant.id_enseignant
                       NOT IN (  SELECT CLASS_session.id_enseignant
@@ -22,32 +22,32 @@ requests = {
         "allowedRolesRequester" : ["administratif"],
     },
     "get_checkMAQUETTE_moduleWithoutLearningUnit" : {
-        "request" : """SELECT MAQUETTE_module.`code_module`, MAQUETTE_module.`nom`
-            FROM `MAQUETTE_module`
-            WHERE `id_module` NOT IN (SELECT `id_module` FROM MAQUETTE_module_as_learning_unit);""",
+        "request" : """SELECT MAQUETTE_module.code_module, MAQUETTE_module.nom
+            FROM MAQUETTE_module
+            WHERE id_module NOT IN (SELECT id_module FROM MAQUETTE_module_as_learning_unit);""",
         "allowedRolesRequester" : ["administratif"],
     },
     "get_module_sans_apprentissage_critique" : {
-        "request" : """SELECT MAQUETTE_module.`code_module`, MAQUETTE_module.`nom`
-            FROM `MAQUETTE_module`
-            WHERE `id_module` NOT IN (SELECT id_module FROM APC_apprentissage_critique_as_module);""",
+        "request" : """SELECT MAQUETTE_module.code_module, MAQUETTE_module.nom
+            FROM MAQUETTE_module
+            WHERE id_module NOT IN (SELECT id_module FROM APC_apprentissage_critique_as_module);""",
         "allowedRolesRequester" : ["administratif"],
     },
     "get_module_detail_ects" : {
         "request" : """SELECT
-                `MAQUETTE_module`.`code_module` AS `code_module`,
-                `MAQUETTE_module`.`nom` AS `nom`,
-                CAST(`MAQUETTE_module`.`ECTS` AS FLOAT) AS `ECTS`,
-                `MAQUETTE_module`.`hCM` AS `hCM`,
-                `MAQUETTE_module`.`hTD` AS `hTD`,
-                `MAQUETTE_module`.`hTP` AS `hTP`,
-                `MAQUETTE_module`.`hPROJ` AS `hPROJ`,
-                `MAQUETTE_module`.`hPersonnelle` AS `hPersonnelle`,
-                ROUND((ifnull(`MAQUETTE_module`.`hCM`, 0) + ifnull(`MAQUETTE_module`.`hTD`, 0) + ifnull(`MAQUETTE_module`.`hTP`, 0)) / `MAQUETTE_module`.`ECTS`, 2) AS `h/ECTS`,
-                ROUND(`MAQUETTE_module`.`ECTS` / (ifnull(`MAQUETTE_module`.`hCM`, 0) + ifnull(`MAQUETTE_module`.`hTD`, 0) + ifnull(`MAQUETTE_module`.`hTP`, 0)), 3) AS `ECTS/h`
-                FROM `MAQUETTE_module`
-                GROUP BY `MAQUETTE_module`.`id_module`
-                ORDER BY `MAQUETTE_module`.`code_module`;""",
+                MAQUETTE_module.code_module AS "code_module",
+                MAQUETTE_module.nom AS nom,
+                CAST(MAQUETTE_module.ECTS AS FLOAT) AS "ECTS",
+                MAQUETTE_module.hCM AS "hCM",
+                MAQUETTE_module.hTD AS "hTD",
+                MAQUETTE_module.hTP AS "hTP",
+                MAQUETTE_module.hPROJ AS "hPROJ",
+                MAQUETTE_module.hPersonnelle AS "hPersonnelle",
+                ROUND((ifnull(MAQUETTE_module.hCM, 0) + ifnull(MAQUETTE_module.hTD, 0) + ifnull(MAQUETTE_module.hTP, 0)) / MAQUETTE_module.ECTS, 2) AS "h/ECTS",
+                ROUND(MAQUETTE_module.ECTS / (ifnull(MAQUETTE_module.hCM, 0) + ifnull(MAQUETTE_module.hTD, 0) + ifnull(MAQUETTE_module.hTP, 0)), 3) AS "ECTS/h"
+                FROM MAQUETTE_module
+                GROUP BY MAQUETTE_module.id_module
+                ORDER BY MAQUETTE_module.code_module;""",
         "allowedRolesRequester" : ["administratif"],
     },
     "get_session_sans_intervenant" : {
@@ -55,15 +55,15 @@ requests = {
                 CLASS_session.id_groupe,
                 LNM_groupe.nom_groupe,
                 LNM_promo.id_promo,
-                ExplicitSecondaryKs_LNM_promo.ExplicitSecondaryK as promo,
+                ExplicitSecondaryKs_LNM_promo.ExplicitSecondaryK AS "promo",
                 MAQUETTE_module_sequence.numero_ordre,
                 MAQUETTE_module_sequence.id_intervenant_principal,
                 MAQUETTE_module_sequence.commentaire,
                 MAQUETTE_module_sequencage.id_module,
                 MAQUETTE_module_sequencage.id_seance_type,
-                CAST(MAQUETTE_module_sequencage.duree_h AS FLOAT) AS duree_h,
+                CAST(MAQUETTE_module_sequencage.duree_h AS FLOAT) AS "duree_h",
                 MAQUETTE_module.code_module,
-                MAQUETTE_module.nom as nom_module,
+                MAQUETTE_module.nom AS "nom_module",
                 LNM_seance_type.type,
                 LNM_semestre.semestre
             FROM CLASS_session
@@ -84,8 +84,8 @@ requests = {
     "get_session_reference_corruption" : {
         "request": """
             SELECT
-                CLASS_session.`id_session`,
-                CLASS_session.`id_module_sequence`,
+                CLASS_session.id_session,
+                CLASS_session.id_module_sequence,
                 MAQUETTE_module_sequence.id_module_sequence
             FROM CLASS_session
             LEFT JOIN MAQUETTE_module_sequence ON MAQUETTE_module_sequence.id_module_sequence = CLASS_session.id_module_sequence
@@ -96,34 +96,34 @@ requests = {
         "request" : """
                         SELECT hMaquette.ExplicitSecondaryK, 
                                hMaquette.code_module,
-                               hMaquette.hCM - hSession.hCM AS hCM_maquette_vs_sequencage,
-                            hMaquette.hTD - hSession.hTD AS hTD_maquette_vs_sequencage,
-                            hMaquette.hTP - hSession.hTP AS hTP_maquette_vs_sequencage,
-                            hMaquette.hProj - hSession.hProj AS hProj_maquette_vs_sequencage
+                               hMaquette.hCM - hSession.hCM AS "hCM_maquette_vs_sequencage",
+                            hMaquette.hTD - hSession.hTD AS "hTD_maquette_vs_sequencage",
+                            hMaquette.hTP - hSession.hTP AS "hTP_maquette_vs_sequencage",
+                            hMaquette.hProj - hSession.hProj AS "hProj_maquette_vs_sequencage"
                         FROM
                             (SELECT ExplicitSecondaryKs_LNM_promo.ExplicitSecondaryK, 
                                    MAQUETTE_module.code_module, 
-                                   SUM(LNM_promo.nbGroupeCM * IFNULL(MAQUETTE_module.hCM, 0)) AS hCM, 
-                                   SUM(LNM_promo.nbGroupeTD * IFNULL(MAQUETTE_module.hTD, 0)) AS hTD, 
-                                   SUM(LNM_promo.nbGroupeTP * IFNULL(MAQUETTE_module.hTP, 0)) AS hTP,
-                                   SUM(LNM_promo.nbGroupeCM * IFNULL(MAQUETTE_module.hProj, 0)) AS hProj
-                            FROM `MAQUETTE_module` 
+                                   SUM(LNM_promo.nbGroupeCM * IFNULL(MAQUETTE_module.hCM, 0)) AS "hCM", 
+                                   SUM(LNM_promo.nbGroupeTD * IFNULL(MAQUETTE_module.hTD, 0)) AS "hTD", 
+                                   SUM(LNM_promo.nbGroupeTP * IFNULL(MAQUETTE_module.hTP, 0)) AS "hTP",
+                                   SUM(LNM_promo.nbGroupeCM * IFNULL(MAQUETTE_module.hProj, 0)) AS "hProj"
+                            FROM MAQUETTE_module 
                             JOIN MAQUETTE_module_as_learning_unit ON MAQUETTE_module_as_learning_unit.id_module = MAQUETTE_module.id_module
                             JOIN MAQUETTE_learning_unit ON MAQUETTE_learning_unit.id_learning_unit = MAQUETTE_module_as_learning_unit.id_learning_unit
                             JOIN LNM_promo ON LNM_promo.id_promo = MAQUETTE_learning_unit.id_promo
                             JOIN ExplicitSecondaryKs_LNM_promo ON ExplicitSecondaryKs_LNM_promo.id_promo = LNM_promo.id_promo
                             GROUP BY ExplicitSecondaryKs_LNM_promo.ExplicitSecondaryK, 
                                      MAQUETTE_module.code_module
-                            ) AS hMaquette
+                            ) AS "hMaquette"
                         LEFT JOIN    
                             (SELECT ExplicitSecondaryKs_LNM_promo.ExplicitSecondaryK, 
                                     MAQUETTE_module.code_module,
                                     LNM_seance_type.type,
-                                    SUM(CASE WHEN type = 'CM' THEN MAQUETTE_module_sequencage.duree_h ELSE 0 END) AS hCM,
-                                    SUM(CASE WHEN type = 'TD' THEN MAQUETTE_module_sequencage.duree_h ELSE 0 END) AS hTD,
-                                    SUM(CASE WHEN type = 'TP' THEN MAQUETTE_module_sequencage.duree_h ELSE 0 END) AS hTP,
-                                    SUM(CASE WHEN type = 'PROJ' THEN MAQUETTE_module_sequencage.duree_h ELSE 0 END) AS hPROJ
-                            FROM `MAQUETTE_module` 
+                                    SUM(CASE WHEN type = 'CM' THEN MAQUETTE_module_sequencage.duree_h ELSE 0 END) AS "hCM",
+                                    SUM(CASE WHEN type = 'TD' THEN MAQUETTE_module_sequencage.duree_h ELSE 0 END) AS "hTD",
+                                    SUM(CASE WHEN type = 'TP' THEN MAQUETTE_module_sequencage.duree_h ELSE 0 END) AS "hTP",
+                                    SUM(CASE WHEN type = 'PROJ' THEN MAQUETTE_module_sequencage.duree_h ELSE 0 END) AS "hPROJ"
+                            FROM MAQUETTE_module 
                             JOIN MAQUETTE_module_as_learning_unit ON MAQUETTE_module_as_learning_unit.id_module = MAQUETTE_module.id_module
                             JOIN MAQUETTE_learning_unit ON MAQUETTE_learning_unit.id_learning_unit = MAQUETTE_module_as_learning_unit.id_learning_unit
                             JOIN LNM_promo ON LNM_promo.id_promo = MAQUETTE_learning_unit.id_promo
@@ -135,7 +135,7 @@ requests = {
                             GROUP BY ExplicitSecondaryKs_LNM_promo.ExplicitSecondaryK, 
                                     MAQUETTE_module.code_module,
                                     LNM_seance_type.type
-                            ) AS hSession
+                            ) AS "hSession"
                         ON hMaquette.code_module = hSession.code_module AND hMaquette.ExplicitSecondaryK = hSession.ExplicitSecondaryK
                     """,
         "allowedRolesRequester" : ["administratif", "responsable_etudes"],
@@ -145,13 +145,13 @@ requests = {
                     SELECT DISTINCT
                         MAQUETTE_module.id_module,
                         MAQUETTE_module.code_module,
-                        CONCAT(IFNULL(hCM,0) - IFNULL(hCMCequenced,0), " / ", IFNULL(hCM,0))  AS 'CM_to_plan',
-                        CONCAT(IFNULL(hTD,0)  - IFNULL(hTDCequenced,0), " / ", IFNULL(hTD,0)) AS 'TD_to_plan',
-                        CONCAT(IFNULL(hTP,0)  - IFNULL(hTPCequenced,0), " / ", IFNULL(hTP,0)) AS 'TP_to_plan',
-                        CONCAT(IFNULL(hPROJ,0)  - IFNULL(hPROJCequenced,0), " / ", IFNULL(hPROJ,0)) AS 'Proj_to_plan'
+                        CONCAT(IFNULL(hCM,0) - IFNULL(hCMCequenced,0), ' / ', IFNULL(hCM,0))  AS "CM_to_plan",
+                        CONCAT(IFNULL(hTD,0)  - IFNULL(hTDCequenced,0), ' / ', IFNULL(hTD,0)) AS "TD_to_plan",
+                        CONCAT(IFNULL(hTP,0)  - IFNULL(hTPCequenced,0), ' / ', IFNULL(hTP,0)) AS "TP_to_plan",
+                        CONCAT(IFNULL(hPROJ,0)  - IFNULL(hPROJCequenced,0), ' / ', IFNULL(hPROJ,0)) AS "Proj_to_plan"
                     FROM MAQUETTE_module
                     LEFT JOIN (
-                        SELECT code_module, SUM(nombre * duree_h) as hCMCequenced
+                        SELECT code_module, SUM(nombre * duree_h) as "hCMCequenced"
                         FROM MAQUETTE_module_sequencage
                         JOIN MAQUETTE_module ON MAQUETTE_module.id_module = MAQUETTE_module_sequencage.id_module
                         JOIN LNM_seance_type ON LNM_seance_type.id_seance_type = MAQUETTE_module_sequencage.id_seance_type
@@ -159,7 +159,7 @@ requests = {
                         WHERE LNM_seance_type.type = 'CM' AND LNM_groupe_type.groupe_type = 'PROMO' OR LNM_seance_type.type = 'Exam' AND LNM_groupe_type.groupe_type = 'PROMO'
                         GROUP BY code_module) CMsequenced ON  CMsequenced.code_module = MAQUETTE_module.code_module
                     LEFT JOIN (
-                        SELECT code_module, SUM(nombre * duree_h) as hTDCequenced
+                        SELECT code_module, SUM(nombre * duree_h) as "hTDCequenced"
                         FROM MAQUETTE_module_sequencage
                         JOIN MAQUETTE_module ON MAQUETTE_module.id_module = MAQUETTE_module_sequencage.id_module
                         JOIN LNM_seance_type ON LNM_seance_type.id_seance_type = MAQUETTE_module_sequencage.id_seance_type
@@ -167,7 +167,7 @@ requests = {
                         WHERE LNM_seance_type.type = 'TD' AND LNM_groupe_type.groupe_type = 'TD'
                         GROUP BY code_module) TDsequenced ON  TDsequenced.code_module = MAQUETTE_module.code_module
                     LEFT JOIN (
-                        SELECT code_module, SUM(nombre * duree_h) as hTPCequenced
+                        SELECT code_module, SUM(nombre * duree_h) as "hTPCequenced"
                         FROM MAQUETTE_module_sequencage
                         JOIN MAQUETTE_module ON MAQUETTE_module.id_module = MAQUETTE_module_sequencage.id_module
                         JOIN LNM_seance_type ON LNM_seance_type.id_seance_type = MAQUETTE_module_sequencage.id_seance_type
@@ -175,7 +175,7 @@ requests = {
                         WHERE LNM_seance_type.type = 'TP' AND LNM_groupe_type.groupe_type = 'TP'
                         GROUP BY code_module) TPsequenced ON  TPsequenced.code_module = MAQUETTE_module.code_module
                     LEFT JOIN (
-                        SELECT code_module, SUM(nombre * duree_h) as hPROJCequenced
+                        SELECT code_module, SUM(nombre * duree_h) as "hPROJCequenced"
                         FROM MAQUETTE_module_sequencage
                         JOIN MAQUETTE_module ON MAQUETTE_module.id_module = MAQUETTE_module_sequencage.id_module
                         JOIN LNM_seance_type ON LNM_seance_type.id_seance_type = MAQUETTE_module_sequencage.id_seance_type

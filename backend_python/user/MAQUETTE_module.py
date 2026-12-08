@@ -47,7 +47,7 @@ def get_m2c3(
                             LNM_promo.annee, 
                             LNM_statut.nom_statut, 
                             ExplicitSecondaryKs_LNM_enseignant.ExplicitSecondaryK AS "Responsable"
-                        FROM `MAQUETTE_module` 
+                        FROM MAQUETTE_module 
                         JOIN MAQUETTE_module_as_learning_unit ON MAQUETTE_module_as_learning_unit.id_module = MAQUETTE_module.id_module
                         JOIN MAQUETTE_learning_unit ON MAQUETTE_learning_unit.id_learning_unit = MAQUETTE_module_as_learning_unit.id_learning_unit
                         JOIN LNM_promo ON LNM_promo.id_promo = MAQUETTE_learning_unit.id_promo
@@ -86,7 +86,7 @@ def get_modules_responsables(
                     MAQUETTE_module.commentaire, 
                     LNM_enseignant.nom, 
                     LNM_enseignant.prenom
-                FROM `MAQUETTE_module`
+                FROM MAQUETTE_module
                     LEFT JOIN LNM_semestre ON LNM_semestre.id_semestre = MAQUETTE_module.id_semestre
                     LEFT JOIN MAQUETTE_module_sequencage ON MAQUETTE_module_sequencage.id_module = MAQUETTE_module.id_module
                     LEFT JOIN MAQUETTE_module_sequence ON MAQUETTE_module_sequence.id_module_sequencage = MAQUETTE_module_sequencage.id_module_sequencage
@@ -119,13 +119,13 @@ def get_modules_responsable(
                     MAQUETTE_module.commentaire, 
                     LNM_enseignant.nom, 
                     LNM_enseignant.prenom
-                FROM `MAQUETTE_module`
+                FROM MAQUETTE_module
                     LEFT JOIN LNM_semestre ON LNM_semestre.id_semestre = MAQUETTE_module.id_semestre
                     LEFT JOIN MAQUETTE_module_sequencage ON MAQUETTE_module_sequencage.id_module = MAQUETTE_module.id_module
                     LEFT JOIN MAQUETTE_module_sequence ON MAQUETTE_module_sequence.id_module_sequencage = MAQUETTE_module_sequencage.id_module_sequencage
                     LEFT JOIN CLASS_session ON CLASS_session.id_module_sequence = MAQUETTE_module_sequence.id_module_sequence
                     LEFT JOIN LNM_enseignant ON LNM_enseignant.id_enseignant = CLASS_session.id_enseignant
-                WHERE `id_responsable` = %(id_responsable)s""",
+                WHERE id_responsable = %(id_responsable)s""",
         "params": {
             "id_responsable": id_responsable,
         },
@@ -240,7 +240,7 @@ def get_modules_etudiant(
             SELECT MAQUETTE_module.id_module, 
                 MAQUETTE_module.code_module, 
                 MAQUETTE_module.nom 
-            FROM `MAQUETTE_module` 
+            FROM MAQUETTE_module 
                 JOIN MAQUETTE_module_as_learning_unit ON MAQUETTE_module_as_learning_unit.id_module = MAQUETTE_module.id_module 
                 JOIN MAQUETTE_learning_unit ON MAQUETTE_learning_unit.id_learning_unit = MAQUETTE_module_as_learning_unit.id_learning_unit 
                 JOIN LNM_promo ON LNM_promo.id_promo = MAQUETTE_learning_unit.id_promo 
@@ -264,10 +264,10 @@ def get_sequencages_responsable(
 ):
     request = {
         "request" : f"""
-            SELECT  MAQUETTE_module_sequencage.`id_module_sequencage`, 
-                    MAQUETTE_module_sequencage.`id_module`,
-                    MAQUETTE_module_sequencage.`nombre`,
-                    CAST(MAQUETTE_module_sequencage.`duree_h` AS FLOAT) AS duree_h,
+            SELECT  MAQUETTE_module_sequencage.id_module_sequencage, 
+                    MAQUETTE_module_sequencage.id_module,
+                    MAQUETTE_module_sequencage.nombre,
+                    CAST(MAQUETTE_module_sequencage.duree_h AS FLOAT) AS duree_h,
                     MAQUETTE_module.code_module, 
                     LNM_seance_type.type, 
                     LNM_groupe_type.groupe_type, 
@@ -384,16 +384,16 @@ def get_module_dependencies(
 ):
     request = {
         "request" : f"""
-            SELECT `id_sequence_prev`, `id_sequence_next`
-            FROM `MAQUETTE_dependance_sequence` 
+            SELECT id_sequence_prev, id_sequence_next
+            FROM MAQUETTE_dependance_sequence 
                 LEFT JOIN MAQUETTE_module_sequence on MAQUETTE_module_sequence.id_module_sequence = MAQUETTE_dependance_sequence.id_sequence_prev 
                 LEFT JOIN MAQUETTE_module_sequencage ON MAQUETTE_module_sequencage.id_module_sequencage = MAQUETTE_module_sequence.id_module_sequencage 
                 LEFT JOIN MAQUETTE_module ON MAQUETTE_module.id_module = MAQUETTE_module_sequencage.id_module 
                 LEFT JOIN LNM_seance_type ON LNM_seance_type.id_seance_type = MAQUETTE_module_sequencage.id_seance_type 
             WHERE MAQUETTE_module.id_module = %(id_module_prev)s
             UNION
-            SELECT `id_sequence_prev`, `id_sequence_next`
-            FROM `MAQUETTE_dependance_sequence` 
+            SELECT id_sequence_prev, id_sequence_next
+            FROM MAQUETTE_dependance_sequence 
                 LEFT JOIN MAQUETTE_module_sequence on MAQUETTE_module_sequence.id_module_sequence = MAQUETTE_dependance_sequence.id_sequence_next 
                 LEFT JOIN MAQUETTE_module_sequencage ON MAQUETTE_module_sequencage.id_module_sequencage = MAQUETTE_module_sequence.id_module_sequencage 
                 LEFT JOIN MAQUETTE_module ON MAQUETTE_module.id_module = MAQUETTE_module_sequencage.id_module 
@@ -431,15 +431,15 @@ def get_module_sequence_dependencies(
                         JOIN MAQUETTE_module ON MAQUETTE_module.id_module = MAQUETTE_module_sequencage.id_module 
                     WHERE MAQUETTE_module.id_module = %(id_module)s)
             OR MAQUETTE_module_sequence.id_module_sequence IN (
-                    SELECT `id_sequence_next` 
-                    FROM `MAQUETTE_dependance_sequence` 
+                    SELECT id_sequence_next 
+                    FROM MAQUETTE_dependance_sequence 
                         JOIN MAQUETTE_module_sequence as sequence_prev on sequence_prev.id_module_sequence = MAQUETTE_dependance_sequence.id_sequence_prev 
                         JOIN MAQUETTE_module_sequencage  as sequencage_prev ON sequencage_prev.id_module_sequencage = sequence_prev.id_module_sequencage 
                         JOIN MAQUETTE_module as module_prev ON module_prev.id_module = sequencage_prev.id_module 
                     WHERE module_prev.id_module = %(id_module_prev)s)
             OR MAQUETTE_module_sequence.id_module_sequence IN (
-                    SELECT `id_sequence_prev`
-                    FROM `MAQUETTE_dependance_sequence` 
+                    SELECT id_sequence_prev
+                    FROM MAQUETTE_dependance_sequence 
                         JOIN MAQUETTE_module_sequence as sequence_next on sequence_next.id_module_sequence = MAQUETTE_dependance_sequence.id_sequence_next
                         JOIN MAQUETTE_module_sequencage  as sequencage_next ON sequencage_next.id_module_sequencage = sequence_next.id_module_sequencage 
                         JOIN MAQUETTE_module as module_next ON module_next.id_module = sequencage_next.id_module 
@@ -480,21 +480,21 @@ def get_data_gantt_endpoint(
                 nmmsg.duree_h AS "nxt_duree_h",
                 CONCAT(nlst.type, nmms.numero_ordre) AS "nxt_type"
             FROM MAQUETTE_dependance_sequence mds
-                # PREVIOUS
+                -- PREVIOUS
                 LEFT JOIN MAQUETTE_module_sequence pmms on pmms.id_module_sequence = mds.id_sequence_prev
                 JOIN MAQUETTE_module_sequencage pmmsg on pmmsg.id_module_sequencage = pmms.id_module_sequencage
                 JOIN LNM_seance_type plst on plst.id_seance_type = pmmsg.id_seance_type
                 JOIN MAQUETTE_module pmm on pmm.id_module = pmmsg.id_module
                 JOIN MAQUETTE_discipline pmd on pmd.id_discipline = pmm.id_discipline
                 JOIN LNM_semestre pls on pls.id_semestre = pmm.id_semestre
-                # NEXT
+                -- NEXT
                 LEFT JOIN MAQUETTE_module_sequence nmms on nmms.id_module_sequence = mds.id_sequence_next
                 JOIN MAQUETTE_module_sequencage nmmsg on nmmsg.id_module_sequencage = nmms.id_module_sequencage
                 JOIN LNM_seance_type nlst on nlst.id_seance_type = nmmsg.id_seance_type
                 JOIN MAQUETTE_module nmm on nmm.id_module = nmmsg.id_module
                 JOIN MAQUETTE_discipline nmd on nmd.id_discipline = nmm.id_discipline
                 JOIN LNM_semestre nls on nls.id_semestre = nmm.id_semestre
-                # FILTER BY RESPONSABLE
+                -- FILTER BY RESPONSABLE
             WHERE pmm.id_responsable = %(id_responsable_prv)s or nmm.id_responsable = %(id_responsable_nxt)s;
         """,
         "params": {
@@ -591,7 +591,7 @@ def get_disciplines(
         "request" : f"""
                 SELECT
                     * 
-                FROM `MAQUETTE_discipline`""",
+                FROM MAQUETTE_discipline""",
         "allowedRolesRequester": ["connected_user"],
     }
     return db_request(current_user, SQLRequest(**request))
