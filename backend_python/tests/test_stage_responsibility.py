@@ -100,6 +100,7 @@ PROFILES = {
     "resp_stage_global": [stage()],
     "resp_stage_IDU":    [stage(filiere="IDU")],
     "resp_stage_IDU_3":  [stage(filiere="IDU", annee="3")],
+    "resp_stage_IDU_4":  [stage(filiere="IDU", annee="4")],
     "resp_stage_SEA_4":  [stage(filiere="SEA", annee="4")],
     "resp_stage_annee_4": [stage(annee="4")],
     # plusieurs responsabilités : union des périmètres
@@ -280,3 +281,64 @@ def test_student_cannot_create_stage(call_as, db):
 
     assert post_stage(call_as, student, 101).status_code == 403
     assert stages_of(db, 101) == 0
+
+# ─────────────────────────────────────────────
+# Liste des étudiants affectables (GET /etudiants/stage_assignable)
+#   Doit renvoyer exactement les étudiants pour lesquels POST /etudiants/{id}/stage passe.
+# ─────────────────────────────────────────────
+
+def assignable_ids(call_as, user):
+    r = call_as(user, "GET", "/etudiants/stage_assignable")
+    return r, sorted(e["id_etudiant"] for e in r.json()) if r.status_code == 200 else None
+
+
+@pytest.mark.parametrize("profile", list(PROFILES))
+def test_assignable_list_matches_responsibility(call_as, db, profile):
+    teacher = make_teacher(50, profile, PROFILES[profile])
+    expected = sorted(i for i in STUDENTS if is_covered(PROFILES[profile], i))
+
+    r, ids = assignable_ids(call_as, teacher)
+
+    assert r.status_code == 200, r.text
+    assert ids == expected
+
+
+def test_IDU_4_stage_resp_sees_only_IDU_4_students(call_as, db):
+    teacher = make_teacher(50, "resp_IDU_4", [stage(filiere="IDU", annee="4")])
+    _, ids = assignable_ids(call_as, teacher)
+    assert ids == [102]
+
+
+@pytest.mark.parametrize("profile", list(PROFILES))
+def test_every_listed_student_can_really_be_assigned(call_as, db, profile):
+    teacher = make_teacher(50, profile, PROFILES[profile])
+    _, ids = assignable_ids(call_as, teacher)
+    for id_etu in ids:
+        assert post_stage(call_as, teacher, id_etu).status_code == 200
+
+
+@pytest.mark.parametrize("profile", list(NO_STAGE_PROFILES))
+def test_assignable_list_denied_without_stage_responsibility(call_as, db, profile):
+    teacher = make_teacher(60, profile, NO_STAGE_PROFILES[profile])
+    r = call_as(teacher, "GET", "/etudiants/stage_assignable")
+    assert r.status_code == 403
+
+
+def test_assignable_list_all_students_for_responsable_etudes(call_as, db):
+    resp = User(
+        id=70, prenom="re", nom="re", ExplicitSecondaryK="re",
+        main_role="enseignant", roles=["connected_user", "enseignant", "responsable_etudes"],
+        responsibilities=[],
+    )
+    _, ids = assignable_ids(call_as, resp)
+    assert ids == sorted(STUDENTS)
+
+
+def test_assignable_list_empty_for_student(call_as, db):
+    student = User(
+        id=101, prenom="e", nom="e", ExplicitSecondaryK="e",
+        main_role="etudiant", roles=["connected_user", "etudiant"],
+        responsibilities=[stage()],
+    )
+    r, ids = assignable_ids(call_as, student)
+    assert r.status_code == 200 and ids == []

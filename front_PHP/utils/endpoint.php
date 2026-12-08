@@ -114,6 +114,14 @@ function get_etudiants($token) {
     $url = get_python_backend_url("etudiants/");
     return get_endpoint($url, $token);
 }
+/**
+ * Étudiants auxquels l'utilisateur connecté peut affecter un stage
+ * (périmètre de ses responsabilités « stage » : filière, année).
+ */
+function get_etudiants_stage_assignable($token) {
+    $url = get_python_backend_url("etudiants/stage_assignable");
+    return get_endpoint($url, $token);
+}
 function get_etudiant($token, $id_etudiant) {
     $url = get_python_backend_url("etudiants/". $id_etudiant);
     return get_endpoint($url, $token);

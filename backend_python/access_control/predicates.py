@@ -62,8 +62,6 @@ def is_current_user_internship_responsible_for_student(user, params) -> bool:
     # imports locaux : dependencies -> checker -> rules -> predicates -> dependencies
     from api.dependencies import db_request
     from models.request import SQLRequest
-    from access_control.responsibilities import has_any_of_responsibilities
-    from access_control.types import Responsibility
 
     rows = db_request(user, SQLRequest(
         request="""
@@ -79,7 +77,16 @@ def is_current_user_internship_responsible_for_student(user, params) -> bool:
     if not rows:
         return False  # étudiant inconnu
 
-    scope = {"filiere": rows[0]["filiere"], "annee": str(rows[0]["annee"])}
+    return internship_responsibility_covers(user, rows[0]["filiere"], rows[0]["annee"])
+
+
+def internship_responsibility_covers(user, filiere, annee) -> bool:
+    """Une responsabilité « stage » de l'utilisateur couvre-t-elle cette filière et cette année ?
+    Règle partagée par la création de stage et la liste des étudiants affectables."""
+    from access_control.responsibilities import has_any_of_responsibilities
+    from access_control.types import Responsibility
+
+    scope = {"filiere": str(filiere), "annee": str(annee)}
     return has_any_of_responsibilities(
         user, [Responsibility(type_objet="stage", dimensions=scope)]
     )

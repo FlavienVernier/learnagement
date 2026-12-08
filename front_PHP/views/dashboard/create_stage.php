@@ -19,7 +19,8 @@
     usort($etudiants, function ($a, $b) {
         return strcmp($a['nom'], $b['nom']);
     });*/
-    $etudiants = get_etudiants($token);
+    // Seulement les étudiants du périmètre de l'utilisateur (déjà triés par nom, prénom)
+    $etudiants = get_etudiants_stage_assignable($token);
 
     /*$sql = "SELECT e.id_enseignant, e.nom, e.prenom FROM LNM_enseignant e;";
     $stmt = mysqli_prepare($pdo, $sql);
@@ -237,10 +238,15 @@
                         <?php foreach ($etudiants as $etu): ?>
                             <option value="<?= $etu['id_etudiant'] ?>"
                                 <?= ($_GET['id_etudiant'] ?? '') == $etu['id_etudiant'] ? 'selected' : '' ?>>
-                                <?= htmlspecialchars($etu['nom'] . ' ' . $etu['prenom']) ?>
+                                <?= htmlspecialchars($etu['nom'] . ' ' . $etu['prenom'] . ' (' . $etu['filiere'] . ' ' . $etu['annee'] . ')') ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
+                    <?php if (empty($etudiants)): ?>
+                        <p class="text-xs text-red-500 mt-1.5">
+                            Aucun étudiant : vous n'avez pas de responsabilité de stage couvrant une promotion.
+                        </p>
+                    <?php endif; ?>
                 </div>
             </div>
 

@@ -4,7 +4,10 @@ from models.request import SQLRequest
 from models.user import User
 from typing import Annotated, Dict, Any
 from user.LNM_etudiant import router
-from access_control.predicates import is_current_user_internship_responsible_for_student
+from access_control.predicates import (
+    is_current_user_internship_responsible_for_student,
+    internship_responsibility_covers,
+)
 
 
 ######################################################
@@ -55,6 +58,36 @@ def get_etudiants_stages(
         "allowedRolesRequester": ["responsable_etudes", "responsable_stages", "enseignant"],
     }
     return db_request(current_user, SQLRequest(**request))
+
+@router.get("/etudiants/stage_assignable",
+            tags=["administratif", "student", "internship",],
+            summary="Étudiants auxquels l'utilisateur peut affecter un stage",
+            description="Responsable des études : tous les étudiants. "
+                        "Enseignant : les étudiants couverts par une de ses responsabilités « stage » "
+                        "(filière et année de la promo). Même règle que POST /etudiants/{id}/stage.")
+def get_etudiants_stage_assignable(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+):
+    rows = db_request(current_user, SQLRequest(
+        request="""
+            SELECT e.id_etudiant, e.nom, e.prenom,
+                   f.nom_filiere AS filiere, p.annee AS annee
+            FROM LNM_etudiant e
+            JOIN LNM_promo p   ON p.id_promo   = e.id_promo
+            JOIN LNM_filiere f ON f.id_filiere = p.id_filiere
+            ORDER BY e.nom, e.prenom
+        """,
+        allowedRolesRequester={
+            "roles": ["responsable_etudes"],
+            # au moins une responsabilité « stage », quel que soit son périmètre
+            "any": [{"type_objet": "stage", "filiere": "any", "annee": "any"}],
+        },
+    ))
+    if "responsable_etudes" in current_user.roles:
+        return rows
+    if current_user.main_role != "enseignant":
+        return []
+    return [r for r in rows if internship_responsibility_covers(current_user, r["filiere"], r["annee"])]
 
 ######################################################
 #
