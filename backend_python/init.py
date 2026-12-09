@@ -1,347 +1,241 @@
+"""
+Initialisation du framework BD au démarrage du backend.
 
-import os
-import traceback
+- Vérifie les conventions du framework (clé secondaire présente, nommage de la clé primaire).
+- (Re)crée les vues ExplicitSecondaryKs_<table>.
+
+La structure de la base est lue via l'Inspector SQLAlchemy (moteur de db/connection.py) :
+aucune requête information_schema propre à un SGBD, aucune dépendance directe à un SGBD.
+"""
 
 import dotenv
-import mysql.connector
+from sqlalchemy import inspect
+from sqlalchemy.exc import SQLAlchemyError
+
 from core.config import bcolors
 from core.logging import logger
+from db.connection import get_engine, get_connection
 
-dotenv.load_dotenv(".env")
+#dotenv.load_dotenv(".env")
 
-HOST=os.getenv("MYSQL_SERVER")
-USER=os.getenv("MYSQL_USER_LOGIN")
-PASSWORD=os.getenv("MYSQL_USER_PASSWORD")
-DATABASE=os.getenv("MYSQL_DB")
-
-requests = {"check": {}, "struct": {}, "api": {}}
-
-''' 
-Return table without secondary key, that's prohibited by the framework
-'''
-requests["check"]["table_without_secondary_K"] = f"""
-    SELECT DISTINCT TABLE_NAME 
-    FROM information_schema.KEY_COLUMN_USAGE
-    WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
-        and TABLE_NAME not in 
-            (SELECT TABLE_NAME AS "TABLE_NAME"
-            FROM information_schema.KEY_COLUMN_USAGE
-            WHERE TABLE_SCHEMA = '""" + os.getenv("MYSQL_DB") + """'
-                AND CONSTRAINT_NAME = 'SECONDARY');"""
-
-''' 
-Return table with error in there primary key name. 
-According to the framework, the table XXXX_name has id_name as primary key.
-'''
-requests["check"]["primaryK_namming_error"] = f"""
-    SELECT DISTINCT TABLE_NAME, COLUMN_NAME, TRIM( SUBSTR(TABLE_NAME, LOCATE('_', TABLE_NAME)) ), TRIM( SUBSTR(COLUMN_NAME, LOCATE('_', COLUMN_NAME)) )
-    FROM information_schema.KEY_COLUMN_USAGE
-    WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
-        AND CONSTRAINT_NAME LIKE "PRIMARY"
-        AND TABLE_NAME IN 
-            (SELECT DISTINCT TABLE_NAME
-            FROM information_schema.KEY_COLUMN_USAGE
-            WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
-                AND CONSTRAINT_NAME LIKE "PRIMARY"
-            GROUP BY TABLE_NAME
-            HAVING COUNT(*)=1)
-                AND TRIM( SUBSTR(TABLE_NAME, LOCATE('_', TABLE_NAME)) ) != TRIM( SUBSTR(COLUMN_NAME, LOCATE('_', COLUMN_NAME)) );"""
-
-'''
-Return table with error in there foreign key name. 
-According to the framework, a foreign key name is FK_[CURENT TABLE NAME]_2_[FOREIGN TABLE NAME]
-'''
-# ToDo ...
-
-''' 
-Return transition tables, according to the framwork table that primary keys are composed by 2 attributs
-Note: these attributs can be checked if they are foreign keys 
-'''
-requests["struct"]["link_table"] = f"""
-    SELECT TABLE_NAME AS "TABLE_NAME"
-    FROM information_schema.KEY_COLUMN_USAGE
-    WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
-        AND CONSTRAINT_NAME = 'PRIMARY'
-    GROUP BY TABLE_NAME
-    HAVING count(0) >= 2;"""
-
-''' 
-Return linked table that are not transition tables
-'''
-requests["struct"]["linked_table"] = f"""
-    SELECT DISTINCT TABLE_NAME
-    FROM information_schema.KEY_COLUMN_USAGE
-    WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
-        AND CONSTRAINT_NAME LIKE "FK%"
-        AND TABLE_NAME NOT IN
-            (SELECT TABLE_NAME AS "TABLE_NAME"
-            FROM information_schema.KEY_COLUMN_USAGE
-            WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
-                AND CONSTRAINT_NAME = 'PRIMARY'
-            GROUP BY TABLE_NAME
-            HAVING count(0) >= 2);"""
-
-''' 
-Return leaf table: witout foreign keys
-'''
-requests["struct"]["leaf_table"] = f"""
-    SELECT DISTINCT TABLE_NAME AS "TABLE_NAME"
-    FROM information_schema.KEY_COLUMN_USAGE
-    WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
-    AND TABLE_NAME NOT IN
-        (SELECT TABLE_NAME
-        FROM information_schema.KEY_COLUMN_USAGE
-        WHERE TABLE_SCHEMA = '""" + os.getenv("MYSQL_DB") + """'
-            AND CONSTRAINT_NAME LIKE "FK%")"""
-
-''' 
-Return links from TABLE_NAME to REFFERENCED_TABLE_NAME
-'''
-requests["struct"]["link"] = f"""
-    SELECT DISTINCT TABLE_NAME, REFERENCED_TABLE_NAME
-    FROM information_schema.KEY_COLUMN_USAGE
-    WHERE TABLE_SCHEMA =  '""" + os.getenv("MYSQL_DB") + """'
-        AND CONSTRAINT_NAME LIKE "FK%";"""
+# Conventions de nommage du framework
+SECONDARY_KEY_NAME = "secondary"   # MySQL : UNIQUE KEY `SECONDARY` ; PostgreSQL : <table>_secondary
+FOREIGN_KEY_PREFIX = "fk"          # équivalent de CONSTRAINT_NAME LIKE "FK%" (insensible à la casse)
 
 
-requests["api"]["primary_key"] = f"""
-    SELECT COLUMN_NAME 
-    FROM INFORMATION_SCHEMA.COLUMNS 
-    WHERE TABLE_SCHEMA = '""" + os.getenv("MYSQL_DB") + """'
-        AND COLUMN_KEY = 'PRI' 
-        AND TABLE_NAME = %s
-"""
-
-requests["api"]["secondary_key"] = f"""
-    
-"""
+def _is_secondary_key(name):
+    """Index/contrainte unique nommé SECONDARY (MySQL) ou <table>_secondary (PostgreSQL,
+    où un nom d'index doit être unique dans tout le schéma)."""
+    if not name:
+        return False
+    name = name.lower()
+    return name == SECONDARY_KEY_NAME or name.endswith("_" + SECONDARY_KEY_NAME)
 
 
-def request(query, param=()):
+def _is_framework_foreign_key(fk):
+    return (fk.get("name") or "").lower().startswith(FOREIGN_KEY_PREFIX)
 
-    conn = mysql.connector.connect(
-        host=HOST,
-        user=USER,
-        password=PASSWORD,
-        database=DATABASE,
-    )
-    cursor = conn.cursor()
-    try:
-        cursor.execute(query, param)
-        rows = cursor.fetchall()
-    except mysql.connector.Error as err:
-        logger.error("Impossible d'exécuter la requête :", err)
-        logger.error(traceback.format_exc())
+
+def _suffix_after_first_underscore(name):
+    """Équivalent de TRIM(SUBSTR(name, LOCATE('_', name))) : '' si pas de '_'."""
+    position = name.find("_")
+    return name[position:].strip() if position >= 0 else ""
+
+
+class SchemaInfo:
+    """Lecture de la structure de la base, indépendante du SGBD."""
+
+    def __init__(self, engine):
+        self.inspector = inspect(engine)
+        self.dialect = engine.dialect
+        self.tables = sorted(self.inspector.get_table_names())  # tables seules, sans les vues
+
+    def primary_key_fields(self, table):
+        """Colonnes de la clé primaire, dans l'ordre des colonnes de la table
+        (comme INFORMATION_SCHEMA.COLUMNS ... COLUMN_KEY = 'PRI')."""
+        pk_columns = set(self.inspector.get_pk_constraint(table).get("constrained_columns") or [])
+        return [col["name"] for col in self.inspector.get_columns(table) if col["name"] in pk_columns]
+
+    def secondary_key_fields(self, table):
+        """Colonnes de la clé secondaire, dans l'ordre de l'index."""
+        for uc in self.inspector.get_unique_constraints(table):
+            if _is_secondary_key(uc.get("name")):
+                return list(uc["column_names"])
+        for index in self.inspector.get_indexes(table):
+            if index.get("unique") and _is_secondary_key(index.get("name")):
+                return [c for c in index["column_names"] if c is not None]
+        # Clé secondaire identique à la clé primaire, fusionnée avec elle à la migration
+        pk = self.inspector.get_pk_constraint(table)
+        if _is_secondary_key(pk.get("name")):
+            return list(pk.get("constrained_columns") or [])
         return []
-    finally:
-        cursor.close()
 
-    res = [row[0] for row in rows]
-    return res
+    def has_secondary_key(self, table):
+        return bool(self.secondary_key_fields(table))
 
-def get_primary_key_fields(conn, table_name):
-    """
+    def foreign_keys(self, table):
+        """Dictionnaire colonne FK -> table référencée (toutes les FK, quel que soit leur nom)."""
+        result = {}
+        for fk in self.inspector.get_foreign_keys(table):
+            for column in fk["constrained_columns"]:
+                result[column] = fk["referred_table"]
+        return result
 
-    """
+    def has_framework_foreign_key(self, table):
+        return any(_is_framework_foreign_key(fk) for fk in self.inspector.get_foreign_keys(table))
 
-    mysql_db = os.getenv("MYSQL_DB")
+    def has_any_key(self, table):
+        """Table présente dans KEY_COLUMN_USAGE : au moins une PK, une contrainte unique ou une FK."""
+        return bool(
+            self.primary_key_fields(table)
+            or self.inspector.get_unique_constraints(table)
+            or any(index.get("unique") for index in self.inspector.get_indexes(table))
+            or self.inspector.get_foreign_keys(table)
+        )
 
-    query = f"""
-        SELECT COLUMN_NAME 
-        FROM INFORMATION_SCHEMA.COLUMNS 
-        WHERE TABLE_SCHEMA = '{mysql_db}' 
-          AND COLUMN_KEY = 'PRI' 
-          AND TABLE_NAME = '{table_name}'
-    """
-
-    cursor = conn.cursor()
-    try:
-        cursor.execute(query)
-        rows = cursor.fetchall()
-    except mysql.connector.Error as err:
-        logger.error("Impossible d'exécuter la requête :", err)
-        logger.error(traceback.format_exc())
-        return []
-    finally:
-        cursor.close()
-
-    primary_keys = [row[0] for row in rows]
-    return primary_keys
-
-def get_secondary_key_fields(conn, table_name):
-    """
-
-    """
-
-    # get secondary key fields
-    query = f"""
-            SELECT column_name
-            FROM information_schema.statistics
-            WHERE table_schema =  '""" + os.getenv("MYSQL_DB") + """'
-              AND table_name = '""" + table_name + """'
-              AND INDEX_NAME = 'SECONDARY'
-            """
-
-    cursor = conn.cursor()
-    try:
-        cursor.execute(query)
-        rows = cursor.fetchall()
-    except mysql.connector.Error as err:
-        logger.error("Impossible d'exécuter la requête :", err)
-        logger.error(traceback.format_exc())
-        return []
-    finally:
-        cursor.close()
-
-    secondary_keys_fields = [row[0] for row in rows]
-    return secondary_keys_fields
-
-def get_foreign_keys(conn, table_name):
-    """
-
-    """
+    def quote(self, identifier):
+        """Quote un identifiant lu dans la base, seulement si nécessaire, selon le dialecte."""
+        return self.dialect.identifier_preparer.quote(identifier)
 
 
-    query = f"""
-        SELECT TABLE_NAME, COLUMN_NAME, CONSTRAINT_NAME, 
-               REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
-        FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
-        WHERE REFERENCED_TABLE_SCHEMA = '""" + os.getenv("MYSQL_DB") + """'
-          AND TABLE_NAME = '""" + table_name + """'
-    """
+##############################
+# Vérifications du framework
 
-    cursor = conn.cursor()
-    try:
-        cursor.execute(query)
-        rows = cursor.fetchall()
-    except mysql.connector.Error as err:
-        logger.error(f"Impossible d'exécuter la requête : {err}")
-        logger.error(traceback.format_exc())
-        return {}
-    finally:
-        cursor.close()
+def tables_without_secondary_key(schema):
+    """Tables sans clé secondaire, interdites par le framework."""
+    return [t for t in schema.tables if schema.has_any_key(t) and not schema.has_secondary_key(t)]
 
-    # Build dictionary: FK column -> referenced table
-    foreign_keys = {row[1]: row[3] for row in rows if row[3] is not None}
-    return foreign_keys
 
-def __build_secondary_key_request(conn, table):
-    """
+def tables_with_primary_key_naming_error(schema):
+    """Tables XXXX_name dont la clé primaire (mono-colonne) ne s'appelle pas id_name."""
+    wrong = []
+    for table in schema.tables:
+        pk = schema.primary_key_fields(table)
+        if len(pk) == 1 and (_suffix_after_first_underscore(table).lower()
+                             != _suffix_after_first_underscore(pk[0]).lower()):
+            wrong.append(table)
+    return wrong
 
-    """
 
-    mysql_db = os.getenv("MYSQL_DB")
+##############################
+# Structure
 
-    cursor = conn.cursor()
+def link_tables(schema):
+    """Tables de transition : clé primaire composée d'au moins 2 attributs."""
+    return [t for t in schema.tables if len(schema.primary_key_fields(t)) >= 2]
 
-    # get primary key fields
-    primary_keys_fields = get_primary_key_fields(conn, table)
-    logger.debug("primary_keys_fields", primary_keys_fields)
 
-    # get foreign key fields (fonction à implémenter comme en PHP)
-    foreign_keys_fields = get_foreign_keys(conn, table)
-    logger.debug("foreign_keys_fields", foreign_keys_fields)
+def linked_tables(schema):
+    """Tables liées (FK du framework) qui ne sont pas des tables de transition."""
+    links = set(link_tables(schema))
+    return [t for t in schema.tables if schema.has_framework_foreign_key(t) and t not in links]
 
-    # get secondary key fields
-    secondary_keys_fields = get_secondary_key_fields(conn, table)
-    logger.debug("secondary_keys_fields", secondary_keys_fields)
 
-    # initial request dict
+def leaf_tables(schema):
+    """Tables feuilles : sans FK du framework."""
+    return [t for t in schema.tables if schema.has_any_key(t) and not schema.has_framework_foreign_key(t)]
+
+
+def links(schema):
+    """Liens table -> table référencée."""
+    return sorted({(t, fk["referred_table"])
+                   for t in schema.tables
+                   for fk in schema.inspector.get_foreign_keys(t)
+                   if _is_framework_foreign_key(fk)})
+
+
+##############################
+# Vues ExplicitSecondaryKs_<table>
+
+def __build_secondary_key_request(schema, table):
+    primary_keys_fields = schema.primary_key_fields(table)
+    logger.debug(f"primary_keys_fields {table}: {primary_keys_fields}")
+
+    foreign_keys_fields = schema.foreign_keys(table)
+    logger.debug(f"foreign_keys_fields {table}: {foreign_keys_fields}")
+
+    secondary_keys_fields = schema.secondary_key_fields(table)
+    logger.debug(f"secondary_keys_fields {table}: {secondary_keys_fields}")
+
+    q_table = schema.quote(table)
     request_as_dict = {
         "SELECT": [],
-        "SELECT_PRIM": [f"{table}.{pk}" for pk in primary_keys_fields],
+        "SELECT_PRIM": [f"{q_table}.{schema.quote(pk)}" for pk in primary_keys_fields],
         "FROM": "",
-        "MAINTABLE": table
+        "MAINTABLE": table,
     }
 
-    # iterate over secondary keys
     for secondary_key_field in secondary_keys_fields:
-        if secondary_key_field in foreign_keys_fields.keys():
-            # recursive call
-            sub_request = __build_secondary_key_request(conn, foreign_keys_fields[secondary_key_field])
+        if secondary_key_field in foreign_keys_fields:
+            # appel récursif sur la table référencée
+            sub_request = __build_secondary_key_request(schema, foreign_keys_fields[secondary_key_field])
 
-            # merge SELECT and SELECT_PRIM
             request_as_dict["SELECT"].extend(sub_request["SELECT"])
             request_as_dict["SELECT_PRIM"].extend(sub_request["SELECT_PRIM"])
 
-            # build FROM clause with join
             sub_table = sub_request["MAINTABLE"]
-            sub_primary = get_primary_key_fields(conn, foreign_keys_fields[secondary_key_field])[0]
+            sub_primary = schema.primary_key_fields(sub_table)[0]
             request_as_dict["FROM"] += (
-                f" JOIN {sub_table} ON {sub_table}.{sub_primary} = {table}.{secondary_key_field}"
+                f" JOIN {schema.quote(sub_table)}"
+                f" ON {schema.quote(sub_table)}.{schema.quote(sub_primary)}"
+                f" = {q_table}.{schema.quote(secondary_key_field)}"
                 f"{sub_request['FROM']}"
             )
         else:
-            request_as_dict["SELECT"].append(f"{table}.{secondary_key_field}")
+            request_as_dict["SELECT"].append(f"{q_table}.{schema.quote(secondary_key_field)}")
 
     return request_as_dict
 
-def build_secondary_key_request(conn, table):
-    # get first primary key field
-    primary_key_field = get_primary_key_fields(conn, table)[0]
-    logger.debug("Primary key field: ", primary_key_field)
 
-    # build the recursive dictionary
-    secondary_key_request_dict = __build_secondary_key_request(conn, table)
-    logger.debug("Secondary key request dict: ", secondary_key_request_dict)
+def build_secondary_key_request(schema, table):
+    primary_key_field = schema.primary_key_fields(table)[0]
+    logger.debug(f"Primary key field {table}: {primary_key_field}")
 
-    # convert list fields to string for SQL
+    secondary_key_request_dict = __build_secondary_key_request(schema, table)
+    logger.debug(f"Secondary key request dict {table}: {secondary_key_request_dict}")
+
     select_fields = ", ".join(secondary_key_request_dict["SELECT"])
     select_prim_fields = ", ".join(secondary_key_request_dict["SELECT_PRIM"])
-    from_clause = f"{table} {secondary_key_request_dict['FROM']}"
+    from_clause = f"{schema.quote(table)} {secondary_key_request_dict['FROM']}"
 
-    # build the final SQL query
-    secondary_key_request = f"""
+    # Nom de vue et alias ExplicitSecondaryK volontairement non quotés :
+    # les requêtes de l'API les référencent sans guillemets.
+    return f"""
         CREATE OR REPLACE VIEW ExplicitSecondaryKs_{table} AS
-        SELECT {table}.{primary_key_field} AS "id",
-               CONCAT_WS(' ', {select_fields}) AS "ExplicitSecondaryK",
+        SELECT {schema.quote(table)}.{schema.quote(primary_key_field)} AS id,
+               CONCAT_WS(' ', {select_fields}) AS ExplicitSecondaryK,
                {select_prim_fields}
         FROM {from_clause}
     """
 
-    return secondary_key_request
 
 def init():
-
-    conn = mysql.connector.connect(
-        host=HOST,
-        user=USER,
-        password=PASSWORD,
-        database=DATABASE,
-    )
+    engine = get_engine()
+    schema = SchemaInfo(engine)
 
     logger.info("##############################################################")
-    tables = request(requests["check"]["table_without_secondary_K"])
-    for table in tables:
+    for table in tables_without_secondary_key(schema):
         logger.warning(bcolors.WARNING + "Warning: " + table + " has no secondary key!" + bcolors.ENDC)
 
-    tables = request(requests["check"]["primaryK_namming_error"])
-    for table in tables:
+    for table in tables_with_primary_key_naming_error(schema):
         logger.warning(bcolors.WARNING + "Warning: " + table + " has wrong primary key naming!" + bcolors.ENDC)
 
-    linked_tables = request(requests["struct"]["linked_table"])
-    logger.debug("Linked Tables: ", linked_tables)
-    leaf_tables = request(requests["struct"]["leaf_table"])
-    logger.debug("Leaf Tables: ", leaf_tables)
-    tables = linked_tables + leaf_tables
-    logger.debug("Table", build_secondary_key_request(conn, tables[0]))
+    tables = linked_tables(schema) + leaf_tables(schema)
+    logger.debug(f"Tables: {tables}")
 
     for table in tables:
-        logger.debug(table)
-        query = build_secondary_key_request(conn, table)
-        logger.debug("Table", query)
-        cursor = conn.cursor()
+        query = None
         try:
-            cursor.execute(query)
-            rows = cursor.fetchall()
-        except mysql.connector.Error as err:
-            logger.error(f"Impossible d'exécuter la requête \n {query}:\n {err}")
-            logger.error(traceback.format_exc())
-        finally:
-            cursor.close()
+            query = build_secondary_key_request(schema, table)
+            logger.debug(f"View {table}: {query}")
+            # Une transaction par vue : un échec n'annule pas les autres (indispensable en PostgreSQL).
+            with get_connection() as conn:
+                conn.exec_driver_sql(query)
+        except (SQLAlchemyError, IndexError) as err:
+            logger.error(f"Impossible de créer la vue ExplicitSecondaryKs_{table} \n {query}:\n {err}")
 
-    conn.close()
     logger.info(bcolors.OKGREEN + "Init BD Framework requirement done (Check previous Warning)!" + bcolors.ENDC)
+
 
 if __name__ == '__main__':
     init()
