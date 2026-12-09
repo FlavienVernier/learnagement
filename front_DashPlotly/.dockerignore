@@ -1,0 +1,46 @@
+# Contexte nommé "os" du service front_dashplotly (additional_contexts: os: ../front_DashPlotly).
+# En prod, le Dockerfile fait : COPY --from=os requirements.txt  puis  COPY --from=os . /app
+# Tout ce qui n'est pas exclu ici finit donc dans l'image de prod.
+# NE PAS exclure : requirements.txt, main.py, app*.py, core/, assets/ (servi par Dash).
+
+# --- Secrets (fournis par env_file: ../.env, jamais dans l'image) ---
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/certs
+
+# --- Git, éditeurs, fichiers système ---
+**/.git
+**/.gitignore
+**/.idea
+**/.vscode
+**/*~
+**/*.swp
+**/.DS_Store
+.dockerignore
+
+# --- Python : caches et environnements virtuels locaux ---
+**/__pycache__
+**/*.py[cod]
+**/.venv
+**/venv
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.coverage
+**/htmlcov
+
+# --- Tests et outils de dev (lancés seulement en dev, code monté en volume) ---
+tests
+requirements-dev.txt
+
+# --- Données privées : data/ est monté en volume sur /data (jamais dans l'image) ---
+**/data
+**/backup
+**/logs
+**/*.log
+**/tmp
+
+# --- Documentation ---
+**/*.md

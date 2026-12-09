@@ -374,6 +374,7 @@ def _gen_data_mysql(cfg: ComposeConfig) -> str:
         _networks(cfg, "", "","back"),
         "        # NEVER SET PORTS FOR DB",
         "        command: --mysql-native-password=ON",
+        "        env_file: ../.env",
         _block_short("environment", [
             "MYSQL_DATABASE=${MYSQL_DB}",
             "MYSQL_USER=${MYSQL_USER_LOGIN}",
@@ -396,6 +397,7 @@ def _gen_phpmyadmin(cfg: ComposeConfig) -> str:
         f"        container_name: learnagement_phpmyadmin_{cfg.instance}",
         "        image: phpmyadmin",
         "        restart: always",
+        "        env_file: ../.env",
         _networks(cfg, "", "", "back"),
         # sans Traefik (dev) : accessible uniquement depuis la machine locale
         _ports(cfg, f"127.0.0.1:{cfg.pma_port}:{cfg.pma_docker_port}", only_without_traefik=True),
@@ -490,6 +492,7 @@ def _gen_front_nextjs(cfg: ComposeConfig) -> str:
         f"        container_name: learnagement_nextjs_{cfg.instance}",
         "        build: ./front_NextJS",
         "        restart: always",
+        "        env_file: ../.env",
         _networks(cfg, "", "", "front"),
         _ports(cfg, f"{cfg.nextauth_port}:{cfg.nextauth_docker_port}", only_without_traefik=True),
         _environment(cfg),

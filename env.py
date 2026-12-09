@@ -316,20 +316,6 @@ def __generate_base_env(env: str) ->dict :
     return __load_env_parts()
 
 
-
-def propagate_env():
-    source_path = os.path.join("./", ".env")
-    dotenv.load_dotenv()
-
-    shutil.copy(source_path, "docker")
-    logging.info(f"{GREEN}Copied: {source_path} -> docker{NC}")
-
-    for container in containers[os.environ["ENV"]]:
-        if container_app_dirs[container]:
-            target_path = os.path.join(container_app_dirs[container], ".env")
-            shutil.copy(source_path, target_path)
-            logging.info(f"{GREEN}Copied: {source_path} -> {target_path}{NC}")
-
 def remove_env_file():
     for container in containers[os.environ["ENV"]]:
         if container_app_dirs[container]:
@@ -367,9 +353,6 @@ def load_env(env: str | None = None):
         save_env_file(env_vars, ".env")
     else:
         logging.info("environment already exists")
-
-    # ToDo remove next line, it's not generic
-    propagate_env()
 
     dotenv.load_dotenv()
 

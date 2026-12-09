@@ -7,7 +7,7 @@ import mysql.connector
 from core.config import bcolors
 from core.logging import logger
 
-dotenv.load_dotenv(".env")
+#dotenv.load_dotenv(".env")
 
 HOST=os.getenv("MYSQL_SERVER")
 USER=os.getenv("MYSQL_USER_LOGIN")

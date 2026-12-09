@@ -4,7 +4,11 @@
 
 function loadEnv($path): void
    {
-       $lines = file($path . '/.env');
+       foreach (getenv() as $key => $value) {
+           $_ENV[$key] ??= $value;
+           $_SERVER[$key] ??= $value;
+       }
+       /*$lines = file($path . '/.env');
        foreach ($lines as $line) {
            if(substr(trim($line),0,1) != '#' && trim($line) != '') {
                [$key, $value] = explode('=', $line, 2);
@@ -15,7 +19,7 @@ function loadEnv($path): void
                $_ENV[$key] = $value;
                $_SERVER[$key] = $value;
            }
-       }
+       }*/
    }
 
 use Monolog\Logger;

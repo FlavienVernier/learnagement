@@ -1,0 +1,41 @@
+# Pas encore utilisé : aujourd'hui le build de front_nextjs a pour contexte ./front_NextJS
+# (dossier docker/) et le code est monté en volume. Ce fichier sert le jour où le code
+# sera copié dans l'image (contexte nommé "os" comme les autres services, ou build direct).
+# NE PAS exclure : package.json, package-lock.json, app/, lib/, public/, *.config.*, tsconfig.json.
+
+# --- Secrets ---
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/certs
+
+# --- Git, éditeurs, fichiers système ---
+**/.git
+**/.gitignore
+**/.idea
+**/.vscode
+**/*~
+**/*.swp
+**/.DS_Store
+.dockerignore
+
+# --- Dépendances et artefacts de build (refaits dans l'image : npm ci / next build) ---
+node_modules
+.next
+out
+build
+coverage
+**/npm-debug.log*
+**/yarn-error.log*
+*.tsbuildinfo
+
+# --- Données privées, sauvegardes, journaux, temporaires ---
+**/data
+**/backup
+**/logs
+**/*.log
+**/tmp
+
+# --- Documentation ---
+**/*.md

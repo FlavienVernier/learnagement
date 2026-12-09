@@ -6,7 +6,7 @@ import jwt
 from typing import Annotated
 from fastapi import HTTPException, status
 
-dotenv.load_dotenv(".env")
+#dotenv.load_dotenv(".env")
 
 JWT_SIGNING_KEY = os.getenv("JWT_SIGNING_KEY")
 ALGORITHM = "HS256"
