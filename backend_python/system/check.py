@@ -43,8 +43,8 @@ requests = {
                 MAQUETTE_module.hTP AS "hTP",
                 MAQUETTE_module.hPROJ AS "hPROJ",
                 MAQUETTE_module.hPersonnelle AS "hPersonnelle",
-                ROUND((ifnull(MAQUETTE_module.hCM, 0) + ifnull(MAQUETTE_module.hTD, 0) + ifnull(MAQUETTE_module.hTP, 0)) / MAQUETTE_module.ECTS, 2) AS "h/ECTS",
-                ROUND(MAQUETTE_module.ECTS / (ifnull(MAQUETTE_module.hCM, 0) + ifnull(MAQUETTE_module.hTD, 0) + ifnull(MAQUETTE_module.hTP, 0)), 3) AS "ECTS/h"
+                ROUND((COALESCE(MAQUETTE_module.hCM, 0) + COALESCE(MAQUETTE_module.hTD, 0) + COALESCE(MAQUETTE_module.hTP, 0)) / MAQUETTE_module.ECTS, 2) AS "h/ECTS",
+                ROUND(MAQUETTE_module.ECTS / (COALESCE(MAQUETTE_module.hCM, 0) + COALESCE(MAQUETTE_module.hTD, 0) + COALESCE(MAQUETTE_module.hTP, 0)), 3) AS "ECTS/h"
                 FROM MAQUETTE_module
                 GROUP BY MAQUETTE_module.id_module
                 ORDER BY MAQUETTE_module.code_module;""",
@@ -103,10 +103,10 @@ requests = {
                         FROM
                             (SELECT ExplicitSecondaryKs_LNM_promo.ExplicitSecondaryK, 
                                    MAQUETTE_module.code_module, 
-                                   SUM(LNM_promo.nbGroupeCM * IFNULL(MAQUETTE_module.hCM, 0)) AS "hCM", 
-                                   SUM(LNM_promo.nbGroupeTD * IFNULL(MAQUETTE_module.hTD, 0)) AS "hTD", 
-                                   SUM(LNM_promo.nbGroupeTP * IFNULL(MAQUETTE_module.hTP, 0)) AS "hTP",
-                                   SUM(LNM_promo.nbGroupeCM * IFNULL(MAQUETTE_module.hProj, 0)) AS "hProj"
+                                   SUM(LNM_promo.nbGroupeCM * COALESCE(MAQUETTE_module.hCM, 0)) AS "hCM", 
+                                   SUM(LNM_promo.nbGroupeTD * COALESCE(MAQUETTE_module.hTD, 0)) AS "hTD", 
+                                   SUM(LNM_promo.nbGroupeTP * COALESCE(MAQUETTE_module.hTP, 0)) AS "hTP",
+                                   SUM(LNM_promo.nbGroupeCM * COALESCE(MAQUETTE_module.hProj, 0)) AS "hProj"
                             FROM MAQUETTE_module 
                             JOIN MAQUETTE_module_as_learning_unit ON MAQUETTE_module_as_learning_unit.id_module = MAQUETTE_module.id_module
                             JOIN MAQUETTE_learning_unit ON MAQUETTE_learning_unit.id_learning_unit = MAQUETTE_module_as_learning_unit.id_learning_unit
@@ -145,10 +145,10 @@ requests = {
                     SELECT DISTINCT
                         MAQUETTE_module.id_module,
                         MAQUETTE_module.code_module,
-                        CONCAT(IFNULL(hCM,0) - IFNULL(hCMCequenced,0), ' / ', IFNULL(hCM,0))  AS "CM_to_plan",
-                        CONCAT(IFNULL(hTD,0)  - IFNULL(hTDCequenced,0), ' / ', IFNULL(hTD,0)) AS "TD_to_plan",
-                        CONCAT(IFNULL(hTP,0)  - IFNULL(hTPCequenced,0), ' / ', IFNULL(hTP,0)) AS "TP_to_plan",
-                        CONCAT(IFNULL(hPROJ,0)  - IFNULL(hPROJCequenced,0), ' / ', IFNULL(hPROJ,0)) AS "Proj_to_plan"
+                        CONCAT(COALESCE(hCM,0) - COALESCE(hCMCequenced,0), ' / ', COALESCE(hCM,0))  AS "CM_to_plan",
+                        CONCAT(COALESCE(hTD,0)  - COALESCE(hTDCequenced,0), ' / ', COALESCE(hTD,0)) AS "TD_to_plan",
+                        CONCAT(COALESCE(hTP,0)  - COALESCE(hTPCequenced,0), ' / ', COALESCE(hTP,0)) AS "TP_to_plan",
+                        CONCAT(COALESCE(hPROJ,0)  - COALESCE(hPROJCequenced,0), ' / ', COALESCE(hPROJ,0)) AS "Proj_to_plan"
                     FROM MAQUETTE_module
                     LEFT JOIN (
                         SELECT code_module, SUM(nombre * duree_h) as "hCMCequenced"
@@ -180,7 +180,7 @@ requests = {
                         JOIN MAQUETTE_module ON MAQUETTE_module.id_module = MAQUETTE_module_sequencage.id_module
                         JOIN LNM_seance_type ON LNM_seance_type.id_seance_type = MAQUETTE_module_sequencage.id_seance_type
                         JOIN LNM_groupe_type ON LNM_groupe_type.id_groupe_type = MAQUETTE_module_sequencage.id_groupe_type
-                        WHERE LNM_seance_type.type = 'PROJ' AND LNM_groupe_type.groupe_type = 'Promo'
+                        WHERE LNM_seance_type.type = 'PROJ' AND LNM_groupe_type.groupe_type = 'PROMO'
                         GROUP BY code_module) PROJsequenced ON  PROJsequenced.code_module = MAQUETTE_module.code_module
                     WHERE MAQUETTE_module.id_responsable = %(id_responsable)s
                     """,

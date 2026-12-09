@@ -30,10 +30,10 @@ def tree_competence(
                                CONCAT(APC_competence.code_competence,'_N', APC_niveau.niveau,'_AC',APC_apprentissage_critique.id_apprentissage_critique)  AS "code_ac", 
                                APC_apprentissage_critique.libelle_apprentissage, MAQUETTE_module.code_module, MAQUETTE_module.nom, 
                                CAST(MAQUETTE_module.ECTS AS DOUBLE) AS "ects",
-                               IFNULL(MAQUETTE_module.hCM,0) AS "hCM", 
-                               IFNULL(MAQUETTE_module.hTD,0) AS "hTD", 
-                               IFNULL(MAQUETTE_module.hTP,0) AS "hTP", 
-                               IFNULL(MAQUETTE_module.hPROJ,0)
+                               COALESCE(MAQUETTE_module.hCM,0) AS "hCM", 
+                               COALESCE(MAQUETTE_module.hTD,0) AS "hTD", 
+                               COALESCE(MAQUETTE_module.hTP,0) AS "hTP", 
+                               COALESCE(MAQUETTE_module.hPROJ,0) AS "hPROJ", 
                         FROM APC_competence 
                         JOIN APC_niveau ON APC_niveau.id_competence = APC_competence.id_competence
                         JOIN APC_apprentissage_critique ON APC_apprentissage_critique.id_niveau = APC_niveau.id_niveau
@@ -68,10 +68,10 @@ def tree_competence(
                                MAQUETTE_module.code_module, 
                                MAQUETTE_module.nom, 
                                CAST(MAQUETTE_module.ECTS AS DOUBLE) AS "ects",
-                               IFNULL(MAQUETTE_module.hCM,0) AS "hCM", 
-                               IFNULL(MAQUETTE_module.hTD,0) AS "hTD", 
-                               IFNULL(MAQUETTE_module.hTP,0) AS "hTP", 
-                               IFNULL(MAQUETTE_module.hPROJ,0),
+                               COALESCE(MAQUETTE_module.hCM,0) AS "hCM", 
+                               COALESCE(MAQUETTE_module.hTD,0) AS "hTD", 
+                               COALESCE(MAQUETTE_module.hTP,0) AS "hTP", 
+                               COALESCE(MAQUETTE_module.hPROJ,0),
                                MAQUETTE_learning_unit.learning_unit_code,
                                MAQUETTE_learning_unit.learning_unit_name,
                                LNM_filiere.nom_filiere,

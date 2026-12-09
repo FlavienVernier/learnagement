@@ -913,7 +913,7 @@ def export_admin_wishes(
                 e.mail AS Email,
                 f.nom_filiere AS Filiere,
                 s.nom_statut AS Statut,
-                IFNULL(e.mobility_note, 'N/A') AS Note,
+                COALESCE(e.mobility_note, 'N/A') AS Note,
                 w.priority AS Priorite,
                 u.name AS Universite_Partenaire,
                 u.country AS Pays,
@@ -983,22 +983,22 @@ def export_admin_assignments(
                 e.mail AS Email,
                 f.nom_filiere AS Filiere,
                 s.nom_statut AS Statut,
-                IFNULL(e.mobility_note, 'N/A') AS Note,
-                IFNULL(e.mobility_z_score, 'N/A') AS Moyenne_Centree_Reduite,
+                COALESCE(e.mobility_note, 'N/A') AS Note,
+                COALESCE(e.mobility_z_score, 'N/A') AS Moyenne_Centree_Reduite,
                 CASE 
                     WHEN u.name IS NOT NULL THEN u.name
                     WHEN (SELECT COUNT(*) FROM MOB_wishes w WHERE w.id_etudiant = e.id_etudiant) = 0 THEN 'Aucun vœu'
                     ELSE 'Non affecté'
                 END AS Universite_Affectee,
-                IFNULL((
+                COALESCE((
                     SELECT mw.priority 
                     FROM MOB_wishes mw 
                     WHERE mw.id_etudiant = e.id_etudiant 
                       AND mw.id_partner_university = a.id_partner_university 
                     LIMIT 1
                 ), 'N/A') AS Ordre_Voeu,
-                IFNULL(u.country, 'N/A') AS Pays,
-                IFNULL(sem.semestre, 'N/A') AS Semestre_Affecte,
+                COALESCE(u.country, 'N/A') AS Pays,
+                COALESCE(sem.semestre, 'N/A') AS Semestre_Affecte,
                 CASE 
                     WHEN a.status IS NOT NULL THEN a.status
                     WHEN (SELECT COUNT(*) FROM MOB_wishes w WHERE w.id_etudiant = e.id_etudiant) = 0 THEN 'Retardataire'
@@ -1454,14 +1454,14 @@ def sync_db_remaining_places(current_user, conn=None):
     allowed = ["relations_internationales"]
     query1 = """
         UPDATE MOB_partner_university u
-        SET S8_remaining_places = IFNULL(u.S8_total_places, 0) - (
+        SET S8_remaining_places = COALESCE(u.S8_total_places, 0) - (
             SELECT COUNT(*)
             FROM MOB_assignment a
             WHERE a.id_partner_university = u.id_partner_university
               AND a.id_semestre = 8
               AND a.status = 'accepted'
         ),
-        S9_remaining_places = IFNULL(u.S9_total_places, 0) - (
+        S9_remaining_places = COALESCE(u.S9_total_places, 0) - (
             SELECT COUNT(*)
             FROM MOB_assignment a
             WHERE a.id_partner_university = u.id_partner_university
@@ -1506,10 +1506,10 @@ def export_admin_places(
                 u.id_partner_university,
                 u.name AS university_name,
                 u.country,
-                IFNULL(u.S8_total_places, 0) AS S8_total,
-                IFNULL(u.S9_total_places, 0) AS S9_total,
-                IFNULL(u.S8_total_places, 0) AS S8_restant,
-                IFNULL(u.S9_total_places, 0) AS S9_restant,
+                COALESCE(u.S8_total_places, 0) AS S8_total,
+                COALESCE(u.S9_total_places, 0) AS S9_total,
+                COALESCE(u.S8_total_places, 0) AS S8_restant,
+                COALESCE(u.S9_total_places, 0) AS S9_restant,
                 f.nom_filiere,
                 pl.annee,
                 pl.number_of_places AS filiere_total,
