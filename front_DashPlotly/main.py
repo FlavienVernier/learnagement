@@ -292,7 +292,7 @@ def check_auth_token(url):
 
 
 def render_page_content(url, pathname, token):
-    logger.info("render_page_content " + token)
+    logger.info("render_page_content %s", pathname)
 
     parts = pathname.strip('/').split('/')  # ['enseignant', 'app2'] ou ['etudiant','app7'] ou ['enseignant'] etc.
     if len(parts) == 1:
