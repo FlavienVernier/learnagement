@@ -274,10 +274,6 @@ def __generate_base_env(env: str) ->dict :
     default_env_vars["NEXTAUTH_SECRET"] = str(__generate_secret__( info = "NextAuth.js Generated Encryption Key").hex())
     default_env_vars["INTERNAL_PROXY_SECRET"] = str(__generate_secret__( info = "Proxy IP authentifie l'en-tête X-Client-IP").hex())
 
-    # protocol = "http"
-    # default_env_vars["FRONT_PHP_PROTOCOL"] = protocol
-    # default_env_vars["DASH_PHP_PROTOCOL"] = protocol
-    # default_env_vars["INSTANCE_PROTOCOL"] = protocol
     default_env_vars["INSTANCE_IP"], default_env_vars["INSTANCE_HOST"] = get_local_ip_and_hostname()
 
     # MySQL
@@ -317,18 +313,13 @@ def __generate_base_env(env: str) ->dict :
 
 
 def remove_env_file():
-    for container in containers[os.environ["ENV"]]:
-        if container_app_dirs[container]:
-            try:
-                target_path = os.path.join(container_app_dirs[container], ".env")
-                os.remove(target_path)
-            except FileNotFoundError as e:
-                logging.exception(e)
-
     try:
-        os.remove(".env")
-        os.remove(".env_dev.env")
-        os.remove(".env_prod.env")
+        if os.path.exists(".env"):
+            os.remove(".env")
+        if os.path.exists(".env_dev.env"):
+            os.remove(".env_dev.env")
+        if os.path.exists(".env_prod.env"):
+            os.remove(".env_prod.env")
     except FileNotFoundError as e:
         logging.exception(e)
 
@@ -339,7 +330,6 @@ def load_env(env: str | None = None):
         if not env:
             print(f"{YELLOW}env file doesn't exist and environment not specified.{NC}")
             env = __ask(f"Give the required environment {envs}: ").lower()
-            #env = input("Give the required environment (alpha lowercase): ").lower()
 
         env_vars = __generate_base_env(env)
 
