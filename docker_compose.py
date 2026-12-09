@@ -26,7 +26,6 @@ class ComposeConfig:
     domain: str
     acme_email: str
     acme_staging: bool
-    pma_basicauth: str
     pma_port: str
     pma_docker_port: str
     backend_port: str
@@ -71,7 +70,6 @@ class ComposeConfig:
             domain=envs("DOMAIN", "localhost"),
             acme_email=envs("ACME_EMAIL", ""),
             acme_staging=envs("ACME_STAGING", "false").strip().lower() in ("1", "true", "yes", "on"),
-            pma_basicauth=envs("PMA_BASICAUTH", ""),
             pma_port=envs("PHPMYADMIN_PORT"),
             pma_docker_port=envs("PHPMYADMIN_DOCKER_PORT"),
             backend_port=envs("BACKEND_PYTHON_PORT"),
@@ -105,8 +103,6 @@ class ComposeConfig:
                 raise ValueError("TRAEFIK_MODE=domain nécessite un vrai DOMAIN (pas localhost)")
             if not self.acme_email:
                 raise ValueError("TRAEFIK_MODE=domain nécessite ACME_EMAIL")
-        if self.traefik and "phpmyadmin" in containers and not self.pma_basicauth:
-            raise ValueError("PMA_BASICAUTH est requis quand Traefik protège phpMyAdmin")
         if self.traefik:
             import ipaddress
             try:
@@ -122,7 +118,6 @@ class ComposeConfig:
         if self.mode != "local":
             return {}
         return {
-            "phpmyadmin":       self.pma_port,
             "front_php":        self.php_port,
             "front_dashplotly": self.dash_port,
         }
@@ -233,7 +228,7 @@ def _ports(cfg: ComposeConfig, mapping: str, only_without_traefik: bool = False)
         return ""
     return _block_short("ports", [mapping])
 
-def _traefik_labels(cfg, name, subdomain, port, scheme, auth=False) -> str:
+def _traefik_labels(cfg, name, subdomain, port, scheme) -> str:
     if not cfg.traefik:
         return ""
     router = f"{name}_{cfg.instance}"
@@ -260,13 +255,6 @@ def _traefik_labels(cfg, name, subdomain, port, scheme, auth=False) -> str:
             f"traefik.http.routers.{r_port}.tls=true",
             f"traefik.http.routers.{r_port}.service={router}",   # réutilise le même service
         ]
-
-    if auth:
-        mw = f"auth_{cfg.instance}"
-        labels.append(f"traefik.http.routers.{router}.middlewares={mw}")
-        if name in cfg.local_ports():
-            labels.append(f"traefik.http.routers.{router}_port.middlewares={mw}")
-        labels.append(f"traefik.http.middlewares.{mw}.basicauth.users=${{PMA_BASICAUTH}}")
     return _block_short("labels", labels)
 
 
@@ -399,16 +387,15 @@ def _gen_phpmyadmin(cfg: ComposeConfig) -> str:
         "        restart: always",
         "        env_file: ../.env",
         _networks(cfg, "", "", "back"),
-        # sans Traefik (dev) : accessible uniquement depuis la machine locale
-        _ports(cfg, f"127.0.0.1:{cfg.pma_port}:{cfg.pma_docker_port}", only_without_traefik=True),
+        # jamais derrière Traefik : accessible uniquement depuis la machine (ou par tunnel SSH)
+        _ports(cfg, f"127.0.0.1:{cfg.pma_port}:{cfg.pma_docker_port}"),
         _block_short("environment", [
             f"PMA_HOST=data_mysql_{cfg.instance}",
             "RELATIONA_DISPLAY=D",
             f"APACHE_HTTP_PORT_NUMBER={cfg.pma_docker_port}",
         ]),
-        _traefik_labels(cfg, "phpmyadmin", "phpmyadmin", cfg.pma_docker_port, "http", auth=True),
         _block_short("volumes", ["./phpmyadmin/config.user.inc.php:/etc/phpmyadmin/config.user.inc.php:ro"]),
-        _depends_on(cfg, "data_mysql", traefik=True),
+        _depends_on(cfg, "data_mysql"),
     )
 
 

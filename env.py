@@ -12,13 +12,6 @@ from tools import get_local_ip_and_hostname, __generate_secret__, __ask
 from config import GREEN, YELLOW, NC, containers, container_app_dirs, envs, RED
 
 
-import bcrypt
-
-def __generate_basic_auth(user: str, password: str) -> str:
-    hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12)).decode()
-    # Traefik/Go accepte $2y$, on normalise le préfixe de la lib Python ($2b$)
-    hashed = hashed.replace("$2b$", "$2y$", 1)
-    return f"{user}:{hashed}"
 
 def __ask_traefik_mode() -> str:
     """Demande le mode Traefik de la prod et refuse toute valeur invalide."""
@@ -282,7 +275,7 @@ def __generate_base_env(env: str) ->dict :
     default_env_vars["MYSQL_USER_PASSWORD"] = __ask("Give the MySQL User password: ", secret=True)
     default_env_vars["LEARNAGEMENT_ADMINISTRATOR_PASSWORD"] =  __ask("Give the Learnagement Administrator password: ", secret=True)
 
-    # rod : Traefik, domaine, phpMyAdmin (BasicAuth Traefik)
+    # prod : Traefik, domaine
     traefik_mode = None
     if env in config.prod_envs:
         traefik_mode = __ask_traefik_mode()
@@ -292,10 +285,6 @@ def __generate_base_env(env: str) ->dict :
             default_env_vars["ACME_EMAIL"] = __ask("ACME mail (ex: toto@learnagement.fr): ")
         else:
             default_env_vars["DOMAIN"] = "localhost"
-
-        pma_user = __ask("phpMyAdmin BasicAuth user [admin]: ") or "admin"
-        pma_password = __ask("phpMyAdmin BasicAuth password: ", secret=True)
-        default_env_vars["PMA_BASICAUTH"] = __generate_basic_auth(pma_user, pma_password)
 
     # URLs canoniques, calculées une seule fois selon le mode
     default_env_vars.update(__public_urls(default_env_vars, env))
