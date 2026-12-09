@@ -1,0 +1,47 @@
+# Contexte nommé "os" du service backend_python (additional_contexts: os: ../backend_python).
+# En prod, le Dockerfile fait : COPY --from=os requirements.txt  puis  COPY --from=os . /app
+# Tout ce qui n'est pas exclu ici finit donc dans l'image de prod.
+# NE PAS exclure : requirements.txt, *.py, les paquets (api/, auth/, core/, ...).
+
+# --- Secrets (fournis par env_file: ../.env, jamais dans l'image) ---
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/certs
+
+# --- Git, éditeurs, fichiers système ---
+**/.git
+**/.gitignore
+**/.idea
+**/.vscode
+**/*~
+**/*.swp
+**/.DS_Store
+.dockerignore
+
+# --- Python : caches et environnements virtuels locaux ---
+**/__pycache__
+**/*.py[cod]
+**/.venv
+**/venv
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.coverage
+**/htmlcov
+
+# --- Tests et outils de dev (lancés seulement en dev, code monté en volume) ---
+tests
+pytest.ini
+requirements-dev.txt
+
+# --- Données privées, sauvegardes, journaux, temporaires ---
+**/data
+**/backup
+**/logs
+**/*.log
+**/tmp
+
+# --- Documentation ---
+**/*.md

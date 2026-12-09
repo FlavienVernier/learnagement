@@ -16,6 +16,7 @@ __pycache__
 #*
 *#
 !.htaccess
+!.dockerignore
 
 # private files that contain password, NEVER PUT IN ON GIT (must be replaced by .env)
 docker/docker-compose.yml

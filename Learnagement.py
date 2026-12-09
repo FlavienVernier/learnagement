@@ -19,7 +19,7 @@ from click_default_group import DefaultGroup
 
 from docker import __is_traefik_up, __get_traefik_urls, __wait_for_mysql_healthy__
 #from dotenv import load_dotenv
-from env import propagate_env, remove_env_file, load_env, previous_env
+from env import remove_env_file, load_env, previous_env
 from git import __get_git_branch
 from pwdlib import PasswordHash
 from pwdlib.hashers.bcrypt import BcryptHasher
@@ -335,7 +335,6 @@ def switch_to_env(env):
 
     os.remove(".env")
     load_env(env)
-    propagate_env()
 
     dotenv.load_dotenv(override=True)  # sinon les anciennes valeurs restent dans os.environ
 
@@ -604,6 +603,7 @@ SELECT table_name FROM information_schema.tables WHERE TABLE_SCHEMA = "learnagem
             fout.writelines(data[1:])
 
 # FixMe PASSWORD SAVED !!!
+# ToDo refactoring required
 @cli.command(help="Export the current instance as a zip archive")
 def exportInstance():
     dotenv.load_dotenv()
@@ -629,6 +629,7 @@ def exportInstance():
     except OSError as error:
         logging.exception(error)
 
+# ToDo refactoring required
 @cli.command(help="Import an instance from a zip archive")
 @click.option("--file", required=True)
 def import_instance(instanceArchive):
@@ -647,7 +648,7 @@ def import_instance(instanceArchive):
     shutil.unpack_archive(instanceArchive)
     # Move .env from import directory to .
     shutil.copy(os.path.join(import_dir_path, "env"), ".env")
-    propagate_env()
+
     # Copy docker-compose to docker directory
     shutil.copy(os.path.join(import_dir_path, "docker-compose.yml"), "docker")
     # Move BD files into the appropriate directories

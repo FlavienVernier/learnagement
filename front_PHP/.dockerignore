@@ -1,0 +1,41 @@
+# Contexte nommé "os" du service front_php (additional_contexts: os: ../front_PHP).
+# En prod, le Dockerfile fait : COPY --from=os . /var/www/html  puis  composer install
+# Tout ce qui n'est pas exclu ici finit donc dans l'image de prod.
+# NE PAS exclure : .htaccess (règles de réécriture Apache), composer.json, composer.lock,
+# assets/, components/, scripts/, theme/, utils/, views/, *.php.
+# Ne jamais utiliser un motif générique ".*" ici : il exclurait .htaccess.
+
+# --- Secrets (fournis par env_file: ../.env, jamais dans l'image) ---
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/certs
+
+# --- Git, éditeurs, fichiers système ---
+**/.git
+**/.gitignore
+**/.idea
+**/.vscode
+**/*~
+**/*.swp
+**/.DS_Store
+.dockerignore
+
+# --- Dépendances : réinstallées par "composer install" dans l'image ---
+vendor
+**/node_modules
+
+# --- Données privées, sauvegardes, journaux, temporaires ---
+**/data
+**/backup
+**/logs
+**/*.log
+**/tmp
+
+# --- Documentation ---
+**/*.md
+
+# --- Optionnel : outil d'administration "à ne pas exposer publiquement" ---
+# Décommenter pour le retirer de l'image de prod.
+# hash_pwd.php

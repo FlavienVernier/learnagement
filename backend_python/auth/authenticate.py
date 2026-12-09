@@ -13,7 +13,7 @@ import auth.authenticate_cas as authenticate_cas
 
 from typing import Annotated
 
-dotenv.load_dotenv(".env")
+#dotenv.load_dotenv(".env")
 
 #SECRET_KEY = os.getenv("INSTANCE_SECRET")
 #ALGORITHM = "HS256"
