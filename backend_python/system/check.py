@@ -285,7 +285,8 @@ def maquette_vs_sequencage_by_idResp(
         id_responsable: int,
         current_user: Annotated[User, Depends(get_current_active_user)],
 ):
-    request =  requests["get_" + inspect.currentframe().f_code.co_name]
+    # copie : la table `requests` est partagée entre tous les appels
+    request =  dict(requests["get_" + inspect.currentframe().f_code.co_name])
     request["params"] = request["params"](id_responsable) if callable(request["params"]) else request["params"]
     request["allowedRolesRequester"] = request["allowedRolesRequester"](id_responsable, current_user) if callable(request["allowedRolesRequester"]) else request["allowedRolesRequester"]
     # if id_responsable and current_user.id == id_responsable:
