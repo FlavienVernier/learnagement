@@ -2,10 +2,7 @@
 
 import json
 import logging
-import re
-import ipaddress
 import os
-import socket
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,7 +26,6 @@ class ComposeConfig:
     domain: str
     acme_email: str
     acme_staging: bool
-    pma_basicauth: str
     pma_port: str
     pma_docker_port: str
     backend_port: str
@@ -51,14 +47,6 @@ class ComposeConfig:
     front_subnet: str
     traefik_front_ip: str
     phpmyadmin_port: str
-    # Restriction d'accès à phpMyAdmin via Traefik (voir _pma_access_from_env)
-    pma_source_range: tuple = ()     # IP/CIDR autorisés (vide = pas d'ipAllowList)
-    pma_closed: bool = False         # aucune source autorisée : pas de routeur Traefik
-    pma_reject_status: str = "403"
-    pma_ratelimit_average: str = ""
-    pma_ratelimit_burst: str = ""
-    pma_tunnel_port: str = ""
-    trusted_proxies: tuple = ()      # proxys/LB en amont de Traefik (X-Forwarded-For)
 
     @classmethod
     def from_env(cls, containers: list) -> "ComposeConfig":
@@ -82,7 +70,6 @@ class ComposeConfig:
             domain=envs("DOMAIN", "localhost"),
             acme_email=envs("ACME_EMAIL", ""),
             acme_staging=envs("ACME_STAGING", "false").strip().lower() in ("1", "true", "yes", "on"),
-            pma_basicauth=envs("PMA_BASICAUTH", ""),
             pma_port=envs("PHPMYADMIN_PORT"),
             pma_docker_port=envs("PHPMYADMIN_DOCKER_PORT"),
             backend_port=envs("BACKEND_PYTHON_PORT"),
@@ -104,8 +91,6 @@ class ComposeConfig:
             front_subnet=envs("FRONT_SUBNET"),
             traefik_front_ip=envs("TRAEFIK_FRONT_IP"),
             phpmyadmin_port=envs("PHPMYADMIN_PORT"),
-            **_pma_access_from_env(envs, mode != "none" and TRAEFIK_SERVICE in containers
-                                   and "phpmyadmin" in containers),
         )
         cfg.validate(containers)
         return cfg
@@ -118,8 +103,6 @@ class ComposeConfig:
                 raise ValueError("TRAEFIK_MODE=domain nécessite un vrai DOMAIN (pas localhost)")
             if not self.acme_email:
                 raise ValueError("TRAEFIK_MODE=domain nécessite ACME_EMAIL")
-        if self.traefik and "phpmyadmin" in containers and not self.pma_basicauth:
-            raise ValueError("PMA_BASICAUTH est requis quand Traefik protège phpMyAdmin")
         if self.traefik:
             import ipaddress
             try:
@@ -131,189 +114,14 @@ class ComposeConfig:
 
 # --- ComposeConfig : méthode utilitaire ---
     def local_ports(self) -> dict[str, str]:
-        """Ports d'accès direct (mode local uniquement) : service -> port publié."""
+        """Ports d'accès direct (mode local uniquement) : service -> port publié.
+        phpMyAdmin n'en fait pas partie : il n'est jamais exposé via Traefik."""
         if self.mode != "local":
             return {}
-        ports = {
-            "phpmyadmin":       self.pma_port,
+        return {
             "front_php":        self.php_port,
             "front_dashplotly": self.dash_port,
         }
-        if self.pma_closed:     # phpMyAdmin fermé : ni entrypoint ni port publié
-            del ports["phpmyadmin"]
-        return ports
-
-########################################
-# Restriction d'accès à phpMyAdmin (Traefik)
-########################################
-
-def _split_env_list(value: str | None) -> list[str]:
-    """'a, b ,c' / 'a b c' -> ['a', 'b', 'c'] (virgules ou espaces)."""
-    return [v for v in re.split(r"[\s,;]+", value or "") if v]
-
-
-def _env_bool(value: str | None) -> bool:
-    return (value or "").strip().lower() in ("1", "true", "yes", "on")
-
-
-def _check_ips(var: str, items: list[str]) -> list[str]:
-    """Valide une liste d'IP exactes (v4/v6)."""
-    out = []
-    for item in items:
-        try:
-            out.append(str(ipaddress.ip_address(item)))
-        except ValueError:
-            raise ValueError(f"{var} : '{item}' n'est pas une adresse IP valide "
-                             f"(utiliser PHPMYADMIN_ALLOW_CIDRS pour une plage, PHPMYADMIN_ALLOW_HOSTS pour un nom)")
-    return out
-
-
-def _check_cidrs(var: str, items: list[str]) -> list[str]:
-    """Valide une liste de plages CIDR ; normalise les bits d'hôte (192.168.1.5/24 -> 192.168.1.0/24)."""
-    out = []
-    for item in items:
-        try:
-            net = ipaddress.ip_network(item, strict=False)
-        except ValueError:
-            raise ValueError(f"{var} : '{item}' n'est pas une plage CIDR valide")
-        if str(net) != item and "/" in item:
-            logging.warning(f"{var} : '{item}' normalisé en '{net}'")
-        out.append(str(net))
-    return out
-
-
-def _resolve_hosts(var: str, hosts: list[str]) -> list[str]:
-    """
-    Résout des noms d'hôte en IP (A et AAAA) AU MOMENT DE LA GÉNÉRATION.
-
-    Traefik ne sait pas filtrer un client par nom de domaine : il ne voit que
-    son IP. On traduit donc nom -> IP ici ; si l'IP du nom change (IP dynamique,
-    DynDNS), il faut régénérer le docker-compose.yml et relancer phpMyAdmin.
-    Un nom introuvable bloque la génération (on ne veut pas d'une liste
-    silencieusement amputée).
-    """
-    out = []
-    for host in hosts:
-        try:
-            infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
-        except socket.gaierror as e:
-            raise ValueError(f"{var} : impossible de résoudre '{host}' ({e})")
-        ips = sorted({info[4][0].split("%")[0] for info in infos})
-        logging.info(f"{var} : {host} -> {', '.join(ips)}")
-        out += ips
-    return out
-
-
-def _pma_access_from_env(envs, active: bool) -> dict:
-    """
-    Lit la politique d'accès à phpMyAdmin dans le .env.
-
-    PHPMYADMIN_ALLOW_IPS     IP exactes                     ex : 193.48.120.12, 2001:660:5301::12
-    PHPMYADMIN_ALLOW_CIDRS   plages CIDR                    ex : 193.48.120.0/24, 10.8.0.0/24 (VPN)
-    PHPMYADMIN_ALLOW_HOSTS   noms d'hôte, résolus en IP     ex : bastion.univ-smb.fr
-    PHPMYADMIN_ALLOW_ALL     true = aucune restriction IP (BasicAuth seule, déconseillé)
-    PHPMYADMIN_REJECT_STATUS_CODE   code renvoyé aux IP refusées (403 par défaut, 404 pour masquer)
-    PHPMYADMIN_RATELIMIT_AVERAGE / PHPMYADMIN_RATELIMIT_BURST  limite de requêtes par IP (vide = désactivé)
-    PHPMYADMIN_TUNNEL_PORT   port publié sur 127.0.0.1 de l'hôte, hors Traefik, pour un tunnel SSH
-    TRAEFIK_TRUSTED_PROXIES  IP/CIDR des proxys en amont de Traefik (LB, CDN, reverse proxy
-                      de l'établissement) : X-Forwarded-For n'est cru que venant d'eux.
-
-    Les trois listes sont cumulées. Si elles sont toutes vides et PHPMYADMIN_ALLOW_ALL
-    n'est pas à true : phpMyAdmin est FERMÉ via Traefik (refus pour tous).
-    Sans Traefik (dev), rien de tout cela ne s'applique : bind 127.0.0.1 inchangé.
-    """
-    trusted = _check_cidrs("TRAEFIK_TRUSTED_PROXIES", _split_env_list(envs("TRAEFIK_TRUSTED_PROXIES")))
-    if not active:
-        return {"trusted_proxies": tuple(trusted)}
-
-    allow_all = _env_bool(envs("PHPMYADMIN_ALLOW_ALL"))
-    sources = (
-        _check_ips("PHPMYADMIN_ALLOW_IPS", _split_env_list(envs("PHPMYADMIN_ALLOW_IPS")))
-        + _check_cidrs("PHPMYADMIN_ALLOW_CIDRS", _split_env_list(envs("PHPMYADMIN_ALLOW_CIDRS")))
-        + _resolve_hosts("PHPMYADMIN_ALLOW_HOSTS", _split_env_list(envs("PHPMYADMIN_ALLOW_HOSTS")))
-    )
-    sources = list(dict.fromkeys(sources))   # dédoublonne en gardant l'ordre
-
-    if allow_all:
-        if sources:
-            logging.warning("PHPMYADMIN_ALLOW_ALL=true : PHPMYADMIN_ALLOW_IPS/CIDRS/HOSTS sont ignorés")
-        logging.warning("phpMyAdmin accessible depuis toute IP (BasicAuth seule)")
-        source_range = ()
-    elif sources:
-        source_range = tuple(sources)
-    else:
-        logging.warning("Aucune source autorisée (PHPMYADMIN_ALLOW_IPS/CIDRS/HOSTS vides) : "
-                        "phpMyAdmin n'est pas routé par Traefik (fermé). Renseigner ces "
-                        "variables, PHPMYADMIN_ALLOW_ALL=true, ou PHPMYADMIN_TUNNEL_PORT + tunnel SSH.")
-        source_range = ()
-
-    status = (envs("PHPMYADMIN_REJECT_STATUS_CODE") or "403").strip()
-    if not (status.isdigit() and 400 <= int(status) <= 599):
-        raise ValueError(f"PHPMYADMIN_REJECT_STATUS_CODE='{status}' invalide (code HTTP 4xx/5xx attendu)")
-
-    average = (envs("PHPMYADMIN_RATELIMIT_AVERAGE") or "").strip()
-    burst = (envs("PHPMYADMIN_RATELIMIT_BURST") or "").strip()
-    for var, val in (("PHPMYADMIN_RATELIMIT_AVERAGE", average), ("PHPMYADMIN_RATELIMIT_BURST", burst)):
-        if val and not (val.isdigit() and int(val) > 0):
-            raise ValueError(f"{var}='{val}' invalide (entier > 0 attendu)")
-
-    tunnel = (envs("PHPMYADMIN_TUNNEL_PORT") or "").strip()
-    if tunnel and not (tunnel.isdigit() and 0 < int(tunnel) < 65536):
-        raise ValueError(f"PHPMYADMIN_TUNNEL_PORT='{tunnel}' invalide")
-
-    return {
-        "pma_source_range": source_range,
-        "pma_closed": not (allow_all or source_range),
-        "pma_reject_status": status,
-        "pma_ratelimit_average": average,
-        "pma_ratelimit_burst": burst or (average and str(int(average) * 2)),
-        "pma_tunnel_port": tunnel,
-        "trusted_proxies": tuple(trusted),
-    }
-
-
-def _ip_strategy_labels(cfg: "ComposeConfig", prefix: str) -> list[str]:
-    """
-    Choix de l'IP client quand Traefik est derrière un autre proxy :
-    on prend dans X-Forwarded-For la première IP (depuis la droite) qui n'est
-    pas un proxy de confiance. Sans proxy amont : l'IP de connexion (défaut).
-    """
-    if not cfg.trusted_proxies:
-        return []
-    return [f"{prefix}.ipstrategy.excludedips={', '.join(cfg.trusted_proxies)}"]
-
-
-def _pma_middlewares(cfg: "ComposeConfig") -> tuple[list[str], list[str]]:
-    """
-    Middlewares de protection de phpMyAdmin, dans l'ordre d'exécution :
-    1. ipallowlist (refus immédiat des IP non autorisées, avant tout le reste)
-    2. ratelimit  (freine le brute-force de la BasicAuth)
-    3. basicauth  (existant)
-    Retourne (noms des middlewares, labels qui les définissent).
-    """
-    names, labels = [], []
-    if cfg.pma_source_range:
-        mw = f"pma_ipallow_{cfg.instance}"
-        names.append(mw)
-        labels += [
-            f"traefik.http.middlewares.{mw}.ipallowlist.sourcerange={', '.join(cfg.pma_source_range)}",
-            f"traefik.http.middlewares.{mw}.ipallowlist.rejectstatuscode={cfg.pma_reject_status}",
-            *_ip_strategy_labels(cfg, f"traefik.http.middlewares.{mw}.ipallowlist"),
-        ]
-    if cfg.pma_ratelimit_average:
-        mw = f"pma_ratelimit_{cfg.instance}"
-        names.append(mw)
-        labels += [
-            f"traefik.http.middlewares.{mw}.ratelimit.average={cfg.pma_ratelimit_average}",
-            f"traefik.http.middlewares.{mw}.ratelimit.burst={cfg.pma_ratelimit_burst}",
-            f"traefik.http.middlewares.{mw}.ratelimit.period=1s",
-            *_ip_strategy_labels(cfg, f"traefik.http.middlewares.{mw}.ratelimit.sourcecriterion"),
-        ]
-    mw = f"auth_{cfg.instance}"
-    names.append(mw)
-    labels.append(f"traefik.http.middlewares.{mw}.basicauth.users=${{PMA_BASICAUTH}}")
-    return names, labels
-
 
 ########################################
 # Helpers de génération YAML
@@ -421,7 +229,7 @@ def _ports(cfg: ComposeConfig, mapping: str, only_without_traefik: bool = False)
         return ""
     return _block_short("ports", [mapping])
 
-def _traefik_labels(cfg, name, subdomain, port, scheme, auth=False) -> str:
+def _traefik_labels(cfg, name, subdomain, port, scheme) -> str:
     if not cfg.traefik:
         return ""
     router = f"{name}_{cfg.instance}"
@@ -448,16 +256,6 @@ def _traefik_labels(cfg, name, subdomain, port, scheme, auth=False) -> str:
             f"traefik.http.routers.{r_port}.tls=true",
             f"traefik.http.routers.{r_port}.service={router}",   # réutilise le même service
         ]
-
-    if auth:
-        # Les deux routeurs (sous-domaine et port local) reçoivent la même chaîne :
-        # sinon l'accès par IP:port contournerait la restriction.
-        names, mw_labels = _pma_middlewares(cfg)
-        chain = ",".join(names)
-        labels.append(f"traefik.http.routers.{router}.middlewares={chain}")
-        if name in cfg.local_ports():
-            labels.append(f"traefik.http.routers.{router}_port.middlewares={chain}")
-        labels += mw_labels
     return _block_short("labels", labels)
 
 
@@ -478,12 +276,6 @@ def _traefik_command(cfg: ComposeConfig) -> list:
     ]
     for name, port in cfg.local_ports().items():
         cmd.append(f"--entrypoints.ep_{name}.address=:{port}")
-    # Proxys amont de confiance : seuls eux peuvent fixer X-Forwarded-For ;
-    # venant de n'importe qui d'autre, l'en-tête est écrasé par Traefik.
-    if cfg.trusted_proxies:
-        trusted = ",".join(cfg.trusted_proxies)
-        for ep in ["websecure", *(f"ep_{n}" for n in cfg.local_ports())]:
-            cmd.append(f"--entrypoints.{ep}.forwardedHeaders.trustedIPs={trusted}")
     if cfg.mode == "domain":
         cmd += [
             f"--certificatesresolvers.myresolver.acme.email={cfg.acme_email}",
@@ -596,22 +388,17 @@ def _gen_phpmyadmin(cfg: ComposeConfig) -> str:
         "        restart: always",
         "        env_file: ../.env",
         _networks(cfg, "", "", "back"),
-        # sans Traefik (dev) : accessible uniquement depuis la machine locale
-        _ports(cfg, f"127.0.0.1:{cfg.pma_port}:{cfg.pma_docker_port}", only_without_traefik=True),
-        # avec Traefik : accès de secours optionnel par tunnel SSH, hors Traefik,
-        # uniquement sur la boucle locale de l'hôte (ssh -L ...:127.0.0.1:PHPMYADMIN_TUNNEL_PORT)
-        (_block_short("ports", [f"127.0.0.1:{cfg.pma_tunnel_port}:{cfg.pma_docker_port}"])
-         if cfg.traefik and cfg.pma_tunnel_port else ""),
+        # Dans tous les modes (dev, local, domain) : jamais exposé via Traefik,
+        # accessible uniquement depuis la machine hôte (à distance : tunnel SSH,
+        # ssh -L <port>:127.0.0.1:PHPMYADMIN_PORT user@serveur)
+        _ports(cfg, f"127.0.0.1:{cfg.pma_port}:{cfg.pma_docker_port}"),
         _block_short("environment", [
             f"PMA_HOST=data_mysql_{cfg.instance}",
             "RELATIONA_DISPLAY=D",
             f"APACHE_HTTP_PORT_NUMBER={cfg.pma_docker_port}",
         ]),
-        # fermé (aucune source autorisée) : pas de labels => Traefik ne route pas phpMyAdmin
-        "" if cfg.pma_closed else _traefik_labels(cfg, "phpmyadmin", "phpmyadmin",
-                                                  cfg.pma_docker_port, "http", auth=True),
         _block_short("volumes", ["./phpmyadmin/config.user.inc.php:/etc/phpmyadmin/config.user.inc.php:ro"]),
-        _depends_on(cfg, "data_mysql", traefik=True),
+        _depends_on(cfg, "data_mysql"),
     )
 
 
