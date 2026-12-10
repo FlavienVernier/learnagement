@@ -908,7 +908,7 @@ def create_module(
         "request": """
             INSERT INTO MAQUETTE_module (
                 code_module,
-                nom_module,
+                nom,
                 hCM,
                 hTD,
                 hTP,
