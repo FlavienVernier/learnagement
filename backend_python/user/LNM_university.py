@@ -131,7 +131,10 @@ def list_universities_etudiant(
 
     request = {
         "request" : """
-                        SELECT u.*, pl.number_of_places, pl.annee, CASE WHEN pl.annee = 4 THEN 8 ELSE 9 END as id_semestre
+                        SELECT u.*, 
+                               pl.number_of_places, 
+                               pl.annee, 
+                               CASE WHEN pl.annee = 4 THEN 8 ELSE 9 END AS "id_semestre"
                         FROM MOB_partner_university_places pl
                         JOIN MOB_partner_university u ON u.id_partner_university = pl.id_partner_university 
                         WHERE pl.id_filiere = (
@@ -141,9 +144,10 @@ def list_universities_etudiant(
                             WHERE e.id_etudiant = %(id_etudiant)s
                         )
                         UNION
-                        SELECT u.*, 999 as number_of_places,
-                               (SELECT p.annee FROM LNM_etudiant e JOIN LNM_promo p ON e.id_promo = p.id_promo WHERE e.id_etudiant = %(id_etudiant)s) as annee,
-                               CASE WHEN (SELECT p.annee FROM LNM_etudiant e JOIN LNM_promo p ON e.id_promo = p.id_promo WHERE e.id_etudiant = %(id_etudiant)s) = 4 THEN 8 ELSE 9 END as id_semestre
+                        SELECT u.*, 
+                               999 AS "number_of_places",
+                               (SELECT p.annee FROM LNM_etudiant e JOIN LNM_promo p ON e.id_promo = p.id_promo WHERE e.id_etudiant = %(id_etudiant)s) AS "annee",
+                               CASE WHEN (SELECT p.annee FROM LNM_etudiant e JOIN LNM_promo p ON e.id_promo = p.id_promo WHERE e.id_etudiant = %(id_etudiant)s) = 4 THEN 8 ELSE 9 END AS "id_semestre"
                         FROM MOB_partner_university u
                         WHERE u.type = 'stage'
                     """,
@@ -206,7 +210,7 @@ def list_university_wishes_etudiant(
     request = {
         "request": """
                         SELECT w.priority, w.submission_date, w.id_semestre, u.*
-                        FROM MOB_wishes w
+                        FROM MOB_wish w
                         JOIN MOB_partner_university u ON u.id_partner_university = w.id_partner_university
                         WHERE w.id_etudiant = %(id_etudiant)s
                         ORDER BY w.priority ASC
@@ -266,11 +270,11 @@ def add_university_to_wishes(
     request = {
         "request": """
                         SELECT
-                            COUNT(*) AS wishes_count,
-                            COALESCE(MAX(priority), 0) AS max_priority,
-                            COALESCE(SUM(CASE WHEN id_partner_university = %(id_partner_university)s AND id_semestre = %(id_semestre)s THEN 1 ELSE 0 END), 0) AS already_exists,
-                            MAX(CASE WHEN submission_date IS NOT NULL THEN 1 ELSE 0 END) AS is_submitted
-                        FROM MOB_wishes
+                            COUNT(*) AS "wishes_count",
+                            COALESCE(MAX(priority), 0) AS "max_priority",
+                            COALESCE(SUM(CASE WHEN id_partner_university = %(id_partner_university)s AND id_semestre = %(id_semestre)s THEN 1 ELSE 0 END), 0) AS "already_exists",
+                            MAX(CASE WHEN submission_date IS NOT NULL THEN 1 ELSE 0 END) AS "is_submitted"
+                        FROM MOB_wish
                         WHERE id_etudiant = %(id_etudiant)s
                     """,
         "params": {
@@ -305,7 +309,7 @@ def add_university_to_wishes(
 
     request = {
         "request": """
-                        INSERT INTO MOB_wishes (id_etudiant, id_partner_university, priority, id_semestre)
+                        INSERT INTO MOB_wish (id_etudiant, id_partner_university, priority, id_semestre)
                         VALUES (%(id_etudiant)s, %(id_partner_university)s, %(priority)s, %(id_semestre)s)
                     """,
         "params": {
@@ -345,7 +349,7 @@ def delete_university_from_wishes(
         request = {
             "request": """
                             SELECT priority, submission_date
-                            FROM MOB_wishes
+                            FROM MOB_wish
                             WHERE id_etudiant = %(id_etudiant)s
                               AND id_partner_university = %(id_partner_university)s
                               AND id_semestre = %(id_semestre)s
@@ -372,7 +376,7 @@ def delete_university_from_wishes(
 
         request = {
             "request": """
-                            DELETE FROM MOB_wishes
+                            DELETE FROM MOB_wish
                             WHERE id_etudiant = %(id_etudiant)s
                               AND id_partner_university = %(id_partner_university)s
                               AND id_semestre = %(id_semestre)s
@@ -391,7 +395,7 @@ def delete_university_from_wishes(
 
         request = {
             "request": """
-                            UPDATE MOB_wishes
+                            UPDATE MOB_wish
                             SET priority = priority - 1
                             WHERE id_etudiant = %(id_etudiant)s
                               AND priority > %(removed_priority)s
@@ -438,7 +442,7 @@ def move_university_wish(
         request = {
             "request": """
                             SELECT priority, submission_date
-                            FROM MOB_wishes
+                            FROM MOB_wish
                             WHERE id_etudiant = %(id_etudiant)s
                               AND id_partner_university = %(id_partner_university)s
                               AND id_semestre = %(id_semestre)s
@@ -465,7 +469,7 @@ def move_university_wish(
         request = {
             "request": """
                             SELECT id_partner_university, id_semestre
-                            FROM MOB_wishes
+                            FROM MOB_wish
                             WHERE id_etudiant = %(id_etudiant)s
                               AND priority = %(target_priority)s
                         """,
@@ -489,7 +493,7 @@ def move_university_wish(
         # Step 1: move current wish to a temporary priority to avoid unique collisions.
         request = {
             "request": """
-                            UPDATE MOB_wishes
+                            UPDATE MOB_wish
                             SET priority = 0
                             WHERE id_etudiant = %(id_etudiant)s
                               AND id_partner_university = %(current_id_partner_university)s
@@ -509,7 +513,7 @@ def move_university_wish(
         # Step 2: move target wish into current position.
         request = {
             "request": """
-                            UPDATE MOB_wishes
+                            UPDATE MOB_wish
                             SET priority = %(current_priority)s
                             WHERE id_etudiant = %(id_etudiant)s
                               AND id_partner_university = %(target_id_partner_university)s
@@ -530,7 +534,7 @@ def move_university_wish(
         # Step 3: move current wish from temporary value to target position.
         request = {
             "request": """
-                            UPDATE MOB_wishes
+                            UPDATE MOB_wish
                             SET priority = %(target_priority)s
                             WHERE id_etudiant = %(id_etudiant)s
                               AND id_partner_university = %(current_id_partner_university)s
@@ -566,9 +570,9 @@ def submit_university_wishes(
     request = {
         "request": """
                         SELECT 
-                            COUNT(*) AS wishes_count,
-                            MAX(CASE WHEN submission_date IS NOT NULL THEN 1 ELSE 0 END) AS is_submitted
-                        FROM MOB_wishes
+                            COUNT(*) AS "wishes_count",
+                            MAX(CASE WHEN submission_date IS NOT NULL THEN 1 ELSE 0 END) AS "is_submitted"
+                        FROM MOB_wish
                         WHERE id_etudiant = %(id_etudiant)s
                     """,
         "params": {
@@ -594,7 +598,7 @@ def submit_university_wishes(
     # Update the submission date for all submitted wishes
     request = {
         "request": """
-                        UPDATE MOB_wishes
+                        UPDATE MOB_wish
                         SET submission_date = NOW()
                         WHERE id_etudiant = %(id_etudiant)s
                     """,
@@ -621,7 +625,7 @@ def force_submit_wishes(
 ):
     update_request = {
         "request": """
-                        UPDATE MOB_wishes
+                        UPDATE MOB_wish
                         SET submission_date = NOW()
                         WHERE submission_date IS NULL
                     """,
@@ -643,24 +647,24 @@ def list_all_wishes_ri(
         "request": """
                         SELECT
                             e.id_etudiant,
-                            e.nom AS etudiant_nom,
-                            e.prenom AS etudiant_prenom,
-                            e.mail AS etudiant_mail,
+                            e.nom AS "etudiant_nom",
+                            e.prenom AS "etudiant_prenom",
+                            e.mail AS "etudiant_mail",
                             w.id_wish,
                             w.id_semestre,
                             w.priority,
                             w.submission_date,
                             u.id_partner_university,
-                            u.name AS university_name,
-                            u.country AS university_country,
-                            u.code AS university_code,
+                            u.name AS "university_name",
+                            u.country AS "university_country",
+                            u.code AS "university_code",
                             a.id_assignment,
-                            a.status AS assignment_status,
-                            f.nom_filiere AS filiere_nom
+                            a.status AS "assignment_status",
+                            f.nom_filiere AS "filiere_nom"
                         FROM LNM_etudiant e
                         JOIN LNM_promo p ON e.id_promo = p.id_promo
                         LEFT JOIN LNM_filiere f ON p.id_filiere = f.id_filiere
-                        LEFT JOIN MOB_wishes w ON e.id_etudiant = w.id_etudiant
+                        LEFT JOIN MOB_wish w ON e.id_etudiant = w.id_etudiant
                         LEFT JOIN MOB_partner_university u ON u.id_partner_university = w.id_partner_university
                         LEFT JOIN MOB_assignment a ON a.id_etudiant = e.id_etudiant
                         WHERE p.annee = 4
@@ -699,8 +703,8 @@ def list_university_catalog_ri(
     request_semesters = {
         "request": """
                         SELECT DISTINCT
-                            annee AS id,
-                            CASE WHEN annee = 4 THEN 'S8' ELSE 'S9' END AS label
+                            annee AS "id",
+                            CASE WHEN annee = 4 THEN 'S8' ELSE 'S9' END AS "label"
                         FROM LNM_promo
                         WHERE annee IN (4, 5)
                         ORDER BY annee ASC
@@ -794,7 +798,9 @@ def create_university_ri(
         with get_connection() as conn:
             db_request(current_user, SQLRequest(**insert_request), conn=conn)
             rows = db_request(current_user, SQLRequest(
-                request="SELECT LAST_INSERT_ID() AS id_partner_university",
+                request="""
+                SELECT LAST_INSERT_ID() AS "id_partner_university"
+                """,
                 allowedRolesRequester=["relations_internationales"],
             ), conn=conn)
             id_partner_university = int(rows[0]["id_partner_university"])
@@ -907,19 +913,19 @@ def export_admin_wishes(
     sql_request = SQLRequest(
         request='''
             SELECT
-                e.id_etudiant AS ID_Etudiant,
-                e.nom AS Nom,
-                e.prenom AS Prenom,
-                e.mail AS Email,
-                f.nom_filiere AS Filiere,
-                s.nom_statut AS Statut,
-                COALESCE(e.mobility_note, 'N/A') AS Note,
-                w.priority AS Priorite,
-                u.name AS Universite_Partenaire,
-                u.country AS Pays,
-                sem.semestre AS Semestre_Demande,
-                w.submission_date AS Date_Soumission
-            FROM MOB_wishes w
+                e.id_etudiant AS "ID_Etudiant",
+                e.nom AS "Nom",
+                e.prenom AS "Prenom",
+                e.mail AS "Email",
+                f.nom_filiere AS "Filiere",
+                s.nom_statut AS "Statut",
+                COALESCE(e.mobility_note, 'N/A') AS "Note",
+                w.priority AS "Priorite",
+                u.name AS "Universite_Partenaire",
+                u.country AS "Pays",
+                sem.semestre AS "Semestre_Demande",
+                w.submission_date AS "Date_Soumission"
+            FROM MOB_wish w
             JOIN LNM_etudiant e ON e.id_etudiant = w.id_etudiant
             JOIN LNM_promo p ON p.id_promo = e.id_promo
             JOIN LNM_filiere f ON f.id_filiere = p.id_filiere
@@ -977,33 +983,33 @@ def export_admin_assignments(
     sql_request = SQLRequest(
         request='''
             SELECT
-                e.id_etudiant AS ID_Etudiant,
-                e.nom AS Nom,
-                e.prenom AS Prenom,
-                e.mail AS Email,
-                f.nom_filiere AS Filiere,
-                s.nom_statut AS Statut,
-                COALESCE(e.mobility_note, 'N/A') AS Note,
-                COALESCE(e.mobility_z_score, 'N/A') AS Moyenne_Centree_Reduite,
+                e.id_etudiant AS "ID_Etudiant",
+                e.nom AS "Nom",
+                e.prenom AS "Prenom",
+                e.mail AS "Email",
+                f.nom_filiere AS "Filiere",
+                s.nom_statut AS "Statut",
+                COALESCE(e.mobility_note, 'N/A') AS "Note",
+                COALESCE(e.mobility_z_score, 'N/A') AS "Moyenne_Centree_Reduite",
                 CASE 
                     WHEN u.name IS NOT NULL THEN u.name
-                    WHEN (SELECT COUNT(*) FROM MOB_wishes w WHERE w.id_etudiant = e.id_etudiant) = 0 THEN 'Aucun vœu'
+                    WHEN (SELECT COUNT(*) FROM MOB_wish w WHERE w.id_etudiant = e.id_etudiant) = 0 THEN 'Aucun vœu'
                     ELSE 'Non affecté'
-                END AS Universite_Affectee,
+                END AS "Universite_Affectee",
                 COALESCE((
                     SELECT mw.priority 
-                    FROM MOB_wishes mw 
+                    FROM MOB_wish mw 
                     WHERE mw.id_etudiant = e.id_etudiant 
                       AND mw.id_partner_university = a.id_partner_university 
                     LIMIT 1
-                ), 'N/A') AS Ordre_Voeu,
-                COALESCE(u.country, 'N/A') AS Pays,
-                COALESCE(sem.semestre, 'N/A') AS Semestre_Affecte,
+                ), 'N/A') AS "Ordre_Voeu",
+                COALESCE(u.country, 'N/A') AS "Pays",
+                COALESCE(sem.semestre, 'N/A') AS "Semestre_Affecte",
                 CASE 
                     WHEN a.status IS NOT NULL THEN a.status
-                    WHEN (SELECT COUNT(*) FROM MOB_wishes w WHERE w.id_etudiant = e.id_etudiant) = 0 THEN 'Retardataire'
+                    WHEN (SELECT COUNT(*) FROM MOB_wish w WHERE w.id_etudiant = e.id_etudiant) = 0 THEN 'Retardataire'
                     ELSE 'Non affecté'
-                END AS Statut_Affectation
+                END AS "Statut_Affectation"
             FROM LNM_etudiant e
             JOIN LNM_promo p ON p.id_promo = e.id_promo
             JOIN LNM_filiere f ON f.id_filiere = p.id_filiere
@@ -1067,7 +1073,7 @@ def get_submitted_students(
             JOIN LNM_filiere f ON p.id_filiere = f.id_filiere
             WHERE p.annee = 4
               AND EXISTS (
-                  SELECT 1 FROM MOB_wishes w 
+                  SELECT 1 FROM MOB_wish w 
                   WHERE w.id_etudiant = e.id_etudiant 
                     AND w.submission_date IS NOT NULL
               )
@@ -1100,7 +1106,7 @@ def reset_student_wishes(
 
     sql_request = SQLRequest(
         request='''
-            UPDATE MOB_wishes
+            UPDATE MOB_wish
             SET submission_date = NULL
             WHERE id_etudiant = %(id)s
         ''',
@@ -1123,8 +1129,14 @@ def get_assigned_students(
 ):
     sql_request = SQLRequest(
         request='''
-            SELECT a.id_assignment, a.id_etudiant, a.status, e.nom, e.prenom, e.mail, 
-                   f.nom_filiere, u.name as university_name
+            SELECT a.id_assignment, 
+                   a.id_etudiant, 
+                   a.status, 
+                   e.nom, 
+                   e.prenom, 
+                   e.mail, 
+                   f.nom_filiere, 
+                   u.name as "university_name"
             FROM MOB_assignment a
             JOIN LNM_etudiant e ON a.id_etudiant = e.id_etudiant
             JOIN LNM_promo p ON e.id_promo = p.id_promo
@@ -1213,7 +1225,7 @@ def export_unassigned_students(
         request='''
             SELECT DISTINCT e.id_etudiant, e.nom, e.prenom, e.mail, e.mobility_z_score,
                    f.nom_filiere, s.nom_statut
-            FROM MOB_wishes w
+            FROM MOB_wish w
             JOIN LNM_etudiant e ON w.id_etudiant = e.id_etudiant
             JOIN LNM_promo p ON e.id_promo = p.id_promo
             JOIN LNM_filiere f ON p.id_filiere = f.id_filiere
@@ -1294,8 +1306,8 @@ def get_mobility_diagnostics(
             SELECT 
                 e.id_etudiant,
                 e.mobility_completed,
-                (SELECT COUNT(w.id_partner_university) FROM MOB_wishes w WHERE w.id_etudiant = e.id_etudiant) as wish_count,
-                (SELECT MAX(w.submission_date) FROM MOB_wishes w WHERE w.id_etudiant = e.id_etudiant) as last_submission_date
+                (SELECT COUNT(w.id_partner_university) FROM MOB_wish w WHERE w.id_etudiant = e.id_etudiant) AS "wish_count",
+                (SELECT MAX(w.submission_date) FROM MOB_wish w WHERE w.id_etudiant = e.id_etudiant) AS "last_submission_date"
             FROM LNM_etudiant e 
             JOIN LNM_promo p ON e.id_promo = p.id_promo 
             WHERE p.annee = 4
@@ -1365,8 +1377,8 @@ def export_mobility_diagnostics(
                 s.nom_statut,
                 e.mobility_note,
                 e.mobility_completed,
-                (SELECT COUNT(w.id_partner_university) FROM MOB_wishes w WHERE w.id_etudiant = e.id_etudiant) as wish_count,
-                (SELECT MAX(w.submission_date) FROM MOB_wishes w WHERE w.id_etudiant = e.id_etudiant) as last_submission_date
+                (SELECT COUNT(w.id_partner_university) FROM MOB_wish w WHERE w.id_etudiant = e.id_etudiant) AS "wish_count",
+                (SELECT MAX(w.submission_date) FROM MOB_wish w WHERE w.id_etudiant = e.id_etudiant) AS "last_submission_date"
             FROM LNM_etudiant e 
             JOIN LNM_promo p ON e.id_promo = p.id_promo 
             JOIN LNM_filiere f ON p.id_filiere = f.id_filiere
@@ -1504,16 +1516,16 @@ def export_admin_places(
         request='''
             SELECT 
                 u.id_partner_university,
-                u.name AS university_name,
+                u.name AS "university_name",
                 u.country,
-                COALESCE(u.S8_total_places, 0) AS S8_total,
-                COALESCE(u.S9_total_places, 0) AS S9_total,
-                COALESCE(u.S8_total_places, 0) AS S8_restant,
-                COALESCE(u.S9_total_places, 0) AS S9_restant,
+                COALESCE(u.S8_total_places, 0) AS "S8_total",
+                COALESCE(u.S9_total_places, 0) AS "S9_total",
+                COALESCE(u.S8_total_places, 0) AS "S8_restant",
+                COALESCE(u.S9_total_places, 0) AS "S9_restant",
                 f.nom_filiere,
                 pl.annee,
-                pl.number_of_places AS filiere_total,
-                pl.number_of_places AS filiere_restant
+                pl.number_of_places AS "filiere_total",
+                pl.number_of_places AS "filiere_restant"
             FROM MOB_partner_university u
             LEFT JOIN MOB_partner_university_places pl ON u.id_partner_university = pl.id_partner_university
             LEFT JOIN LNM_filiere f ON pl.id_filiere = f.id_filiere
@@ -1779,7 +1791,7 @@ def launch_mobility_campaign(
                     allowedRolesRequester=["relations_internationales"]
                 ), conn=conn)
                 db_request(current_user, SQLRequest(
-                    request="DELETE FROM MOB_wishes WHERE id_etudiant = %(id)s",
+                    request="DELETE FROM MOB_wish WHERE id_etudiant = %(id)s",
                     params={"id": d.id_etudiant},
                     allowedRolesRequester=["relations_internationales"]
                 ), conn=conn)
@@ -1797,7 +1809,10 @@ def launch_mobility_campaign(
             doublant_filter = f"AND e.id_etudiant NOT IN ({','.join(map(str, doublant_ids))})"
 
         stats_query = f"""
-            SELECT p.id_filiere, AVG(e.mobility_note) as mean_note, STDDEV(e.mobility_note) as std_note
+            SELECT 
+              p.id_filiere, 
+              AVG(e.mobility_note) AS "mean_note", 
+              STDDEV(e.mobility_note) AS "std_note"
             FROM LNM_etudiant e
             JOIN LNM_promo p ON e.id_promo = p.id_promo
             WHERE p.annee = 4 AND e.mobility_note IS NOT NULL {doublant_filter}

@@ -33,7 +33,7 @@ def tree_competence(
                                COALESCE(MAQUETTE_module.hCM,0) AS "hCM", 
                                COALESCE(MAQUETTE_module.hTD,0) AS "hTD", 
                                COALESCE(MAQUETTE_module.hTP,0) AS "hTP", 
-                               COALESCE(MAQUETTE_module.hPROJ,0) AS "hPROJ", 
+                               COALESCE(MAQUETTE_module.hPROJ,0) AS "hPROJ"
                         FROM APC_competence 
                         JOIN APC_niveau ON APC_niveau.id_competence = APC_competence.id_competence
                         JOIN APC_apprentissage_critique ON APC_apprentissage_critique.id_niveau = APC_niveau.id_niveau
@@ -110,10 +110,10 @@ def get_apc_etudiant_evaluation(
                            niveau.libelle_niveau, 
                            competence.libelle_competence, 
                            competence.id_competence 
-                   FROM ETU_competence_evaluation AS "eval" 
-                        INNER JOIN APC_apprentissage_critique AS "ac" ON eval.id_apprentissage_critique=ac.id_apprentissage_critique 
-                        INNER JOIN APC_niveau AS "niveau" ON ac.id_niveau=niveau.id_niveau 
-                        INNER JOIN APC_competence AS "competence" ON niveau.id_competence=competence.id_competence 
+                   FROM ETU_competence_evaluation AS eval 
+                        INNER JOIN APC_apprentissage_critique AS ac ON eval.id_apprentissage_critique=ac.id_apprentissage_critique 
+                        INNER JOIN APC_niveau AS niveau ON ac.id_niveau=niveau.id_niveau 
+                        INNER JOIN APC_competence AS competence ON niveau.id_competence=competence.id_competence 
                    WHERE eval.id_etudiant = %(id_etudiant)s
                    """,
             "params": {
@@ -143,8 +143,8 @@ def get_classical_etudiant_evaluation(
                           module.code_module, 
                           module.nom,
                           DATE_FORMAT(date , '%Y-%m-%dT%H:%i') AS "date"
-                   FROM ETU_classical_evaluation AS "eval" 
-                       JOIN MAQUETTE_module AS "module" ON eval.id_module=module.id_module 
+                   FROM ETU_classical_evaluation AS eval 
+                       JOIN MAQUETTE_module AS module ON eval.id_module=module.id_module 
                    WHERE eval.id_etudiant=%(id_etudiant)s
                    """,
             "params": {
@@ -173,8 +173,8 @@ def get_classical_module_evaluation(
                    SELECT CAST(evaluation AS FLOAT) AS "evaluation", 
                           module.nom,
                           DATE_FORMAT(date , '%Y-%m-%dT%H:%i') AS "date"  
-                   FROM ETU_classical_evaluation AS "eval" 
-                       JOIN MAQUETTE_module AS "module" ON eval.id_module=module.id_module 
+                   FROM ETU_classical_evaluation AS eval
+                       JOIN MAQUETTE_module AS module ON eval.id_module=module.id_module 
                    WHERE eval.id_module=%(id_module)s
                    """,
         "params": {
@@ -200,8 +200,8 @@ def get_classical_module_evaluation_average(
     request = {
         "request": """
                    SELECT CAST(AVG(evaluation) AS FLOAT)  AS "evaluation"
-                   FROM ETU_classical_evaluation AS "eval" 
-                            JOIN MAQUETTE_module AS "module" ON eval.id_module=module.id_module 
+                   FROM ETU_classical_evaluation AS eval 
+                            JOIN MAQUETTE_module AS module ON eval.id_module=module.id_module 
                    WHERE eval.id_module=%(id_module)s
                    GROUP BY eval.id_etudiant
                    """,

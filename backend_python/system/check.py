@@ -36,7 +36,7 @@ requests = {
     "get_module_detail_ects" : {
         "request" : """SELECT
                 MAQUETTE_module.code_module AS "code_module",
-                MAQUETTE_module.nom AS nom,
+                MAQUETTE_module.nom AS "nom",
                 CAST(MAQUETTE_module.ECTS AS FLOAT) AS "ECTS",
                 MAQUETTE_module.hCM AS "hCM",
                 MAQUETTE_module.hTD AS "hTD",

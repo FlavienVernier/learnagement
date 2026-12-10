@@ -5,6 +5,7 @@ from core.logging import logger
 from contextlib import contextmanager
 
 from sqlalchemy import create_engine, URL
+from sqlalchemy import event
 
 _engine = None
 
@@ -19,8 +20,12 @@ def get_engine():
             port=int(os.getenv("MYSQL_PORT")),
             database=os.getenv("MYSQL_DB"),
         )
+        connect_args = {}
+        if url.get_backend_name() == "mysql":
+            connect_args["init_command"] = "SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',ANSI_QUOTES')"
         _engine = create_engine(
             url,
+            connect_args=connect_args,
             pool_size=int(os.getenv("DB_POOL_SIZE", "10")),
             max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "10")),
             pool_timeout=10,

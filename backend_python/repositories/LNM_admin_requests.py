@@ -15,7 +15,7 @@ __requests = {
     "get_promos": {
         "request": """
                         SELECT LNM_promo.id_promo,
-                               ExplicitSecondaryKs_LNM_promo.ExplicitSecondaryK AS promo
+                               ExplicitSecondaryKs_LNM_promo.ExplicitSecondaryK AS "promo"
                         FROM LNM_promo
                         JOIN ExplicitSecondaryKs_LNM_promo ON ExplicitSecondaryKs_LNM_promo.id_promo = LNM_promo.id_promo
                     """,

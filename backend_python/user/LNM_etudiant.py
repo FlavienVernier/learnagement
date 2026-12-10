@@ -220,13 +220,13 @@ def get_etudiant_load(
                     DATE_FORMAT(session.schedule, '%Y-%m-%dT%H:%i') AS "schedule", 
                     CAST(sequencage.duree_h AS FLOAT) AS "duree_h", 
                     module.nom 
-                FROM CLASS_session AS "session" 
-                    JOIN LNM_groupe AS "grp" ON session.id_groupe = grp.id_groupe 
-                    JOIN LNM_promo AS "promo" ON grp.id_promo = promo.id_promo 
-                    JOIN LNM_etudiant AS "etu" ON grp.id_promo = etu.id_promo 
-                    JOIN MAQUETTE_module_sequence AS "sequence" ON session.id_module_sequence=sequence.id_module_sequence 
-                    JOIN MAQUETTE_module_sequencage AS "sequencage" ON sequence.id_module_sequencage=sequencage.id_module_sequencage 
-                    JOIN MAQUETTE_module AS "module" ON sequencage.id_module=module.id_module 
+                FROM CLASS_session AS session
+                    JOIN LNM_groupe AS grp ON session.id_groupe = grp.id_groupe 
+                    JOIN LNM_promo AS promo ON grp.id_promo = promo.id_promo 
+                    JOIN LNM_etudiant AS etu ON grp.id_promo = etu.id_promo 
+                    JOIN MAQUETTE_module_sequence AS sequence ON session.id_module_sequence=sequence.id_module_sequence 
+                    JOIN MAQUETTE_module_sequencage AS sequencage ON sequence.id_module_sequencage=sequencage.id_module_sequencage 
+                    JOIN MAQUETTE_module AS module ON sequencage.id_module=module.id_module 
                 WHERE etu.id_etudiant = %(id_etudiant)s 
             """,
         "params": {
@@ -259,13 +259,13 @@ def get_etudiant_edt(
                         promo.annee, 
                         CAST(sequencage.duree_h AS FLOAT) AS "nb_heure", 
                         module.nom AS matiere
-                    FROM CLASS_session AS "session"
-                        JOIN LNM_groupe AS "grp" ON session.id_groupe = grp.id_groupe
-                        JOIN LNM_promo AS "promo" ON grp.id_promo = promo.id_promo
-                        JOIN LNM_etudiant AS "etu" ON grp.id_promo = etu.id_promo
-                        JOIN MAQUETTE_module_sequence AS "sequence" ON session.id_module_sequence=sequence.id_module_sequence
-                        JOIN MAQUETTE_module_sequencage AS "sequencage" ON sequence.id_module_sequencage=sequencage.id_module_sequencage
-                        JOIN MAQUETTE_module AS "module" ON sequencage.id_module=module.id_module
+                    FROM CLASS_session AS session
+                        JOIN LNM_groupe AS grp ON session.id_groupe = grp.id_groupe
+                        JOIN LNM_promo AS promo ON grp.id_promo = promo.id_promo
+                        JOIN LNM_etudiant AS etu ON grp.id_promo = etu.id_promo
+                        JOIN MAQUETTE_module_sequence AS sequence ON session.id_module_sequence=sequence.id_module_sequence
+                        JOIN MAQUETTE_module_sequencage AS sequencage ON sequence.id_module_sequencage=sequencage.id_module_sequencage
+                        JOIN MAQUETTE_module AS module ON sequencage.id_module=module.id_module
                     WHERE etu.id_etudiant =   %(id_etudiant)s
                     ORDER BY session.schedule; 
             """,
@@ -297,14 +297,14 @@ def get_etudiant_pastedt(
                         DATE_FORMAT(session.schedule, '%Y-%m-%dT%H:%i') AS "date_prevue", 
                         promo.annee, 
                         CAST(sequencage.duree_h AS FLOAT) AS "nb_heure", 
-                        module.nom AS matiere
-                    FROM CLASS_session AS "session"
-                        JOIN LNM_groupe AS "grp" ON session.id_groupe = grp.id_groupe
-                        JOIN LNM_promo AS "promo" ON grp.id_promo = promo.id_promo
-                        JOIN LNM_etudiant AS "etu" ON grp.id_promo = etu.id_promo
-                        JOIN MAQUETTE_module_sequence AS "sequence" ON session.id_module_sequence=sequence.id_module_sequence
-                        JOIN MAQUETTE_module_sequencage AS "sequencage" ON sequence.id_module_sequencage=sequencage.id_module_sequencage
-                        JOIN MAQUETTE_module AS "module" ON sequencage.id_module=module.id_module
+                        module.nom AS "matiere"
+                    FROM CLASS_session AS session
+                        JOIN LNM_groupe AS grp ON session.id_groupe = grp.id_groupe
+                        JOIN LNM_promo AS promo ON grp.id_promo = promo.id_promo
+                        JOIN LNM_etudiant AS etu ON grp.id_promo = etu.id_promo
+                        JOIN MAQUETTE_module_sequence AS sequence ON session.id_module_sequence=sequence.id_module_sequence
+                        JOIN MAQUETTE_module_sequencage AS sequencage ON sequence.id_module_sequencage=sequencage.id_module_sequencage
+                        JOIN MAQUETTE_module AS module ON sequencage.id_module=module.id_module
                     WHERE session.schedule < CURRENT_DATE 
                         AND etu.id_etudiant = %(id_etudiant)s
                     ORDER BY session.schedule; 
@@ -364,12 +364,12 @@ def get_etudiant_pastedt(
             ue.learning_unit_name, 
             rm_etu.avancement,
             rm.date
-            FROM LNM_rendu_module AS "rm" 
-                JOIN LNM_rendu_module_as_etudiant AS "rm_etu" ON rm_etu.id_rendu_module=rm.id_rendu_module 
-                JOIN LNM_etudiant AS "etu" ON etu.id_etudiant=rm_etu.id_etudiant 
-                JOIN MAQUETTE_module_as_learning_unit AS "mue" ON rm.id_module=mue.id_module 
-                JOIN MAQUETTE_module AS "module" ON mue.id_module=module.id_module 
-                JOIN MAQUETTE_learning_unit AS "ue" ON mue.id_learning_unit=ue.id_learning_unit 
+            FROM LNM_rendu_module AS rm 
+                JOIN LNM_rendu_module_as_etudiant AS rm_etu ON rm_etu.id_rendu_module=rm.id_rendu_module 
+                JOIN LNM_etudiant AS etu ON etu.id_etudiant=rm_etu.id_etudiant 
+                JOIN MAQUETTE_module_as_learning_unit AS mue ON rm.id_module=mue.id_module 
+                JOIN MAQUETTE_module AS module ON mue.id_module=module.id_module 
+                JOIN MAQUETTE_learning_unit AS ue ON mue.id_learning_unit=ue.id_learning_unit 
             WHERE etu.id_etudiant = %(id_etudiant)s
             """,
         "params": {

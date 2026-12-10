@@ -50,9 +50,9 @@ def enseignants_responsabilities(
     request = {
         "request" : """
                         SELECT
-                            CONCAT(LNM_enseignant.prenom,' ',LNM_enseignant.nom) AS responsable,
-                            COUNT(MAQUETTE_module.id_module) AS responsabilite,
-                            GROUP_CONCAT(distinct MAQUETTE_module.code_module separator ', ') AS modules
+                            CONCAT(LNM_enseignant.prenom,' ',LNM_enseignant.nom) AS "responsable",
+                            COUNT(MAQUETTE_module.id_module) AS "responsabilite",
+                            GROUP_CONCAT(distinct MAQUETTE_module.code_module separator ', ') AS "modules"
                         FROM LNM_enseignant
                         JOIN MAQUETTE_module ON MAQUETTE_module.id_responsable = LNM_enseignant.id_enseignant
                         GROUP BY LNM_enseignant.nom, LNM_enseignant.prenom;
@@ -101,8 +101,8 @@ def enseignants_load(
     request = {
         # ToDo convert parameters to be SQLAlchemy Core compatible when it is up
         "request" : f"""SELECT 
-                            DATE_FORMAT(CLASS_session.schedule, '%Y-%m-%dT%H:%i') AS schedule, 
-                            CAST(MAQUETTE_module_sequencage.duree_h AS FLOAT) AS duree_h, 
+                            DATE_FORMAT(CLASS_session.schedule, '%Y-%m-%dT%H:%i') AS "schedule", 
+                            CAST(MAQUETTE_module_sequencage.duree_h AS FLOAT) AS "duree_h", 
                             MAQUETTE_module.code_module,
                             MAQUETTE_module.nom, 
                             MAQUETTE_module.id_semestre, 
@@ -143,8 +143,8 @@ def get_etudiants_stages(
                    LNM_stage.intitule, 
                    LNM_stage.description, 
                    LNM_stage.ville, 
-                   DATE_FORMAT(LNM_stage.date_debut, '%Y-%m-%dT%H:%i') AS date_debut, 
-                   DATE_FORMAT(LNM_stage.date_fin, '%Y-%m-%dT%H:%i') AS date_fin, 
+                   DATE_FORMAT(LNM_stage.date_debut, '%Y-%m-%dT%H:%i') AS "date_debut", 
+                   DATE_FORMAT(LNM_stage.date_fin, '%Y-%m-%dT%H:%i') AS "date_fin", 
                    LNM_stage.nature, 
                    ExplicitSecondaryKs_LNM_enseignant.ExplicitSecondaryK AS "enseignant"
             FROM LNM_stage 
