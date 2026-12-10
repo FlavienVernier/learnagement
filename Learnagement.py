@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import datetime
 
+import db_backup
 import docker
 import docker_compose
 import dotenv
@@ -311,6 +312,12 @@ def __is_compose_running(project_name: str, docker_compose_command: str = "docke
     except subprocess.CalledProcessError:
         return False
 
+def __db_volume_exists__() -> bool:
+    volume = os.environ["COMPOSE_PROJECT_NAME"] + "_learnagement_persistent_db_" + os.environ["INSTANCE_NAME"]
+    result = subprocess.run(os.environ["DOCKER_COMMAND"].split(" ") + ["volume", "inspect", volume],
+                            capture_output=True)
+    return result.returncode == 0
+
 def __validate_env__(ctx, param, value):
     if not value in envs:
         logging.error(f"{RED}env must be :" + ", ".join(envs) + "{NC}")
@@ -382,14 +389,17 @@ def __from_scratch__():
         logging.info(f"{GREEN}The application was reset to its initial state.{NC}")
 
 
-async def __start__(docker_option=None):
+async def __start__(docker_option=None, restore=False):
     dotenv.load_dotenv()
 
     if not docker_option:
         docker_option = []
 
+    # restore: db/docker-entrypoint-initdb.d already built by db_backup.prepare_restore
+    # (schema scripts + backup in version order); db/data must not be added on top.
     __dbConfiguration__()
-    __dbData_configuration__()
+    if not restore:
+        __dbData_configuration__()
 
     if os.environ["ENV"] == "prod" and os.getenv("TRAEFIK_MODE") == "local":
         from Learnagement_Security import generate_traefik_local_cert  # adaptez le nom du module
@@ -467,7 +477,9 @@ def generate_env(env="dev"):
 @click.option("--test", is_flag=True, help="Test options without starting the application")
 @click.option("--from-scratch", "--from_scratch", is_flag=True, help="Reset the application to its initial state (IRREVERSIBLE)")
 @click.option("--env", type=click.Choice(envs), default=None, help="Environment to use, (use previously used if not set)")
-def start(docker_options:str|None=None, restart:bool=False, rebuild:bool=False, test:bool=False, from_scratch:bool=False, env=None):
+@click.option("--restore", default=None, type=click.Path(exists=True, dir_okay=False),
+              help="Rebuild the DB from a backupDB file (empty DB volume required, see --from-scratch)")
+def start(docker_options:str|None=None, restart:bool=False, rebuild:bool=False, test:bool=False, from_scratch:bool=False, env=None, restore=None):
     try:
         logging.info(f"{GREEN}Starting application with: {locals()} {NC}")
 
@@ -510,11 +522,21 @@ def start(docker_options:str|None=None, restart:bool=False, rebuild:bool=False, 
         if os.environ["ENV"] == "prod" and __get_git_branch() != "main":
             rebuild = True
 
+        if restore:
+            if __db_volume_exists__():
+                logging.warning(f"{YELLOW}The DB volume already exists: a backup can only be restored into an "
+                                f"empty DB. Use --from-scratch --restore <file> (IRREVERSIBLE).{NC}")
+                return
+            if test:
+                db_backup.restore_plan(Path(restore))   # validates the backup only
+            else:
+                db_backup.prepare_restore(restore)
+
         if rebuild and not test:
-            asyncio.run(__start__(docker_option=["--build"] + docker_options))
+            asyncio.run(__start__(docker_option=["--build"] + docker_options, restore=bool(restore)))
             return
         if not test:
-            asyncio.run(__start__(docker_options))
+            asyncio.run(__start__(docker_options, restore=bool(restore)))
     except Exception as e:
         logging.error(f"{RED}An error occured while starting the application: {e}.{NC}")
     finally:
@@ -539,129 +561,22 @@ def __searchReplaceInFile__(fileName, patern, value):
     with open(fileName, 'w') as file:
         file.write(filedata)
 
-@cli.command(help="Backup the database (structure, data and triggers)")
-@click.option("--backup_folder", default="db/backup")
-def backupDB(backup_folder="db/backup"):
-
+@cli.command(help="Backup the database data, tagged with the DB schema version")
+@click.option("--backup_folder", "--backup-folder", default="db/backup", help="Destination folder")
+@click.option("--schema-version", "--schema_version", default=None,
+              help="Force the schema version written in the backup (e.g. 0.4.0) if it cannot be detected")
+def backupDB(backup_folder="db/backup", schema_version=None):
     """
-SELECT table_name FROM information_schema.tables WHERE TABLE_SCHEMA = "learnagement" AND TABLE_TYPE = "BASE TABLE"
+    Data only (no structure, no views, no triggers) + schema version, in a single file
+    V<version>__backup_<instance>_<date>.sql. Reload it with: start --restore <file>
     """
     dotenv.load_dotenv()
-
-    ##########
-    # Backup DB
     logging.info(f"{GREEN}BackUp DB{NC}")
-
-    now = datetime.datetime.now().strftime('%Y%m%d%H%M%S%f')
-    
-    if os.name == 'nt':
-        logging.warning(f"{YELLOW}Not yet implemented for Windows.{NC}")
-    else:
-        # Création du répertoire de données initiales s'il n'existe pas
-        #backup_folder = "db/backup"
-        try:
-            os.makedirs(backup_folder, exist_ok=False)  # if it exists, an exception is thrown
-        except OSError as error:
-            pass
-
-        # display MySQL server version
-        cmd = os.environ["DOCKER_COMMAND"].split(" ") + ["exec", "-it", "learnagement_data_mysql_" + os.environ["INSTANCE_NAME"], "mysqld", "--version"]
-        os.system(" ".join(cmd))
-       
-        # get Learnagement db schemas
-        structureFile = os.path.join(backup_folder,"0_struct_" + now + ".sql")
-        cmd = os.environ["DOCKER_COMMAND"].split(" ") + ["exec", "-it", "learnagement_data_mysql_"+os.environ["INSTANCE_NAME"], "mysqldump", "-u", os.environ["MYSQL_USER_LOGIN"], "-p" + os.environ["MYSQL_USER_PASSWORD"], "--no-data", "--ignore-views", "--skip-triggers", "--skip-comments", "--skip-extended-insert", "--no-tablespaces", "learnagement", ">", structureFile]
-
-        os.system(" ".join(cmd))
-
-        # get Learnagement DB data
-        dataFile = os.path.join(backup_folder,"5_data_" + now + ".sql")
-        cmd = os.environ["DOCKER_COMMAND"].split(" ") + ["exec", "-it", "learnagement_data_mysql_"+os.environ["INSTANCE_NAME"], "mysqldump", "-u", os.environ["MYSQL_USER_LOGIN"], "-p" + os.environ["MYSQL_USER_PASSWORD"], "--no-create-info", "--ignore-views", "--skip-triggers", "--skip-comments", "--skip-extended-insert", "--no-tablespaces", "--complete-insert", "learnagement", ">", dataFile]
-
-        os.system(" ".join(cmd))
-
-        # get Learnagement db triggers
-        triggerFile = os.path.join(backup_folder,"99_trigger_" + now + ".sql")
-        cmd = os.environ["DOCKER_COMMAND"].split(" ") + ["exec", "-it", "learnagement_data_mysql_"+os.environ["INSTANCE_NAME"], "mysqldump", "-u", os.environ["MYSQL_USER_LOGIN"], "-p" + os.environ["MYSQL_USER_PASSWORD"], "--no-create-info", "--ignore-views", "--no-data", "--skip-comments", "--skip-extended-insert", "--no-tablespaces", "learnagement", ">", triggerFile]
-
-        os.system(" ".join(cmd))
-
-        # Bidouille
-        with open(structureFile, 'r') as fin:
-            data = fin.read().splitlines(True)
-        with open(structureFile, 'w') as fout:
-            fout.writelines(data[1:])
-
-        with open(dataFile, 'r') as fin:
-            data = fin.read().splitlines(True)
-        with open(dataFile, 'w') as fout:
-            fout.writelines(data[1:])
-
-        with open(triggerFile, 'r') as fin:
-            data = fin.read().splitlines(True)
-        with open(triggerFile, 'w') as fout:
-            fout.writelines(data[1:])
-
-# FixMe PASSWORD SAVED !!!
-# ToDo refactoring required
-@cli.command(help="Export the current instance as a zip archive")
-def exportInstance():
-    dotenv.load_dotenv()
-    now = datetime.datetime.now().strftime('%Y%m%d%H%M%S%f')
-    export_dir_path = 'Learnagement_'+ os.environ["INSTANCE_NAME"] + '_' + now
-
     try:
-        # Build export directory
-        os.mkdir(export_dir_path)
-        # Export BD (backup struct, data and triggers) and move them into export directory
-        export_dir_path_sql = os.path.join(export_dir_path, "sql")
-        os.mkdir(export_dir_path_sql)
-        backupDB(export_dir_path_sql)
-        # Copi .env into export directory
-        shutil.copy(os.path.join("docker", "docker-compose.yml"), export_dir_path)
-        # Copy docker-compose into export directory
-        shutil.copy(".env", os.path.join(export_dir_path, "env"))
-        # Build archive from export directory
-        archive_name = export_dir_path
-        shutil.make_archive(archive_name, 'zip', '.', export_dir_path)
-        # Remove export directory
-        shutil.rmtree(export_dir_path)
-    except OSError as error:
-        logging.exception(error)
-
-# ToDo refactoring required
-@cli.command(help="Import an instance from a zip archive")
-@click.option("--file", required=True)
-def import_instance(instanceArchive):
-
-    dotenv.load_dotenv()
-
-    # Check if instance is not already running
-    if __is_compose_running(os.environ["COMPOSE_PROJECT_NAME"], os.environ["DOCKER_COMPOSE_COMMAND"]):
-        logging.warning(f"{YELLOW}Instance running, you cannot import new instance{NC}")
-        return
-
-    # ToDo
-    # If no instance running
-    import_dir_path = Path(instanceArchive).stem
-    # Unarchive instance archive
-    shutil.unpack_archive(instanceArchive)
-    # Move .env from import directory to .
-    shutil.copy(os.path.join(import_dir_path, "env"), ".env")
-
-    # Copy docker-compose to docker directory
-    shutil.copy(os.path.join(import_dir_path, "docker-compose.yml"), "docker")
-    # Move BD files into the appropriate directories
-    os.mkdir(os.path.join("db","data")) # So that Learnagement does not ask for free data
-    sql_instance_path = os.path.join("db", "sql")
-    files = glob.glob(os.path.join(sql_instance_path,'*'))
-    for f in files:
-        os.remove(f)
-    shutil.copytree(os.path.join(import_dir_path, "sql"), sql_instance_path, dirs_exist_ok=True)
-    # Remove import directory
-    shutil.rmtree(import_dir_path)
-    # Run instance
-    # ToDo
+        db_backup.perform_backup(backup_folder, schema_version)
+    except Exception as e:
+        logging.error(f"{RED}Backup failed: {e}{NC}")
+        sys.exit(1)
 
 @cli.command(help="Stop application")
 def stop():
