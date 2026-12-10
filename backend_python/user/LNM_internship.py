@@ -9,6 +9,7 @@ from access_control.predicates import (
     internship_responsibility_covers,
 )
 
+from repositories.LNM_internsip_requests import requests, __requests
 
 ######################################################
 #
@@ -164,7 +165,7 @@ def delete_etudiant_stage(
         },
         "allowedRolesRequester":  {
             "roles": ["responsable_etudes"],
-            "any": [{"type_objet": "stage", "filiere": "any", "annee": "any"}],
+            "predicate": is_current_user_internship_responsible_for_student,
         }
     }
     return db_request(current_user, SQLRequest(**request))
@@ -199,7 +200,7 @@ def patch_etudiant_stage(
         },
         "allowedRolesRequester":  {
             "roles": ["responsable_etudes"],
-            "any": [{"type_objet": "stage", "filiere": "any", "annee": "any"}],
+            "predicate": is_current_user_internship_responsible_for_student,
         }
     }
     return db_request(current_user, SQLRequest(**request))

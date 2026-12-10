@@ -292,10 +292,11 @@ def check_auth_token(url):
 
 
 def render_page_content(url, pathname, token):
-    logger.info("render_page_content " + token)
+
 
     parts = pathname.strip('/').split('/')  # ['enseignant', 'app2'] ou ['etudiant','app7'] ou ['enseignant'] etc.
     if len(parts) == 1:
+        logger.info("render_page_content: No section selected")
         # page section landing
         return html.Div([
             html.H2(f"Section: {parts[0].capitalize()}"),
@@ -303,12 +304,14 @@ def render_page_content(url, pathname, token):
         ], className='p-3')
     section, key = parts[0], parts[1]
     if section in menu_items and key in apps:
+        logger.info(f"render_page_content: {section} {key}")
         layout, register_cb = apps[key]
         if register_cb and key not in registered_callbacks:
             register_cb(app)
             registered_callbacks.add(key)
 
         return layout
+    logger.info(f"render_page_content: 404 {pathname}")
     return html.Div([
         html.H1('404: Not found', className='text-danger'),
         html.Hr(),

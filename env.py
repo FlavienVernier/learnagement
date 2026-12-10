@@ -274,10 +274,6 @@ def __generate_base_env(env: str) ->dict :
     default_env_vars["NEXTAUTH_SECRET"] = str(__generate_secret__( info = "NextAuth.js Generated Encryption Key").hex())
     default_env_vars["INTERNAL_PROXY_SECRET"] = str(__generate_secret__( info = "Proxy IP authentifie l'en-tête X-Client-IP").hex())
 
-    # protocol = "http"
-    # default_env_vars["FRONT_PHP_PROTOCOL"] = protocol
-    # default_env_vars["DASH_PHP_PROTOCOL"] = protocol
-    # default_env_vars["INSTANCE_PROTOCOL"] = protocol
     default_env_vars["INSTANCE_IP"], default_env_vars["INSTANCE_HOST"] = get_local_ip_and_hostname()
 
     # MySQL
@@ -301,6 +297,13 @@ def __generate_base_env(env: str) ->dict :
         pma_password = __ask("phpMyAdmin BasicAuth password: ", secret=True)
         default_env_vars["PMA_BASICAUTH"] = __generate_basic_auth(pma_user, pma_password)
 
+        # Restriction d'accès à phpMyAdmin (listes séparées par des virgules, vide = rien)
+        # Si les trois sont vides, phpMyAdmin est fermé via Traefik (voir docker_compose.py)
+        print(f"{YELLOW}phpMyAdmin access restriction (empty everywhere = phpMyAdmin closed through Traefik){NC}")
+        default_env_vars["PHPMYADMIN_ALLOW_IPS"] = __ask("phpMyAdmin allowed IPs (ex: 193.48.120.12): ") or ""
+        default_env_vars["PHPMYADMIN_ALLOW_CIDRS"] = __ask("phpMyAdmin allowed IP ranges (ex: 192.168.1.0/24): ") or ""
+        default_env_vars["PHPMYADMIN_ALLOW_HOSTS"] = __ask("phpMyAdmin allowed host names (ex: bastion.example.org): ") or ""
+
     # URLs canoniques, calculées une seule fois selon le mode
     default_env_vars.update(__public_urls(default_env_vars, env))
 
@@ -317,18 +320,13 @@ def __generate_base_env(env: str) ->dict :
 
 
 def remove_env_file():
-    for container in containers[os.environ["ENV"]]:
-        if container_app_dirs[container]:
-            try:
-                target_path = os.path.join(container_app_dirs[container], ".env")
-                os.remove(target_path)
-            except FileNotFoundError as e:
-                logging.exception(e)
-
     try:
-        os.remove(".env")
-        os.remove(".env_dev.env")
-        os.remove(".env_prod.env")
+        if os.path.exists(".env"):
+            os.remove(".env")
+        if os.path.exists(".env_dev.env"):
+            os.remove(".env_dev.env")
+        if os.path.exists(".env_prod.env"):
+            os.remove(".env_prod.env")
     except FileNotFoundError as e:
         logging.exception(e)
 
@@ -339,7 +337,6 @@ def load_env(env: str | None = None):
         if not env:
             print(f"{YELLOW}env file doesn't exist and environment not specified.{NC}")
             env = __ask(f"Give the required environment {envs}: ").lower()
-            #env = input("Give the required environment (alpha lowercase): ").lower()
 
         env_vars = __generate_base_env(env)
 
