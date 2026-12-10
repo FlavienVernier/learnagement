@@ -157,14 +157,18 @@ def delete_etudiant_stage(
         id_stage: int,
         current_user: Annotated[User, Depends(get_current_active_user)],
 ):
-    # ToDo il pourrait être intéressant de vérifier que le stage est bien à l'étudiant
+    # Le périmètre de l'enseignant est celui de l'étudiant de l'URL : la requête ne touche
+    # le stage que s'il appartient à cet étudiant.
     # ToDo convert parameters to be SQLAlchemy Core compatible when it will be up
     request = {
         "request": """
-                   DELETE FROM LNM_stage WHERE id_stage = %(id_stage)s
+                   DELETE FROM LNM_stage
+                   WHERE id_stage= %(id_stage)s 
+                     AND id_etudiant = %(id_etudiant)s
                    """,
         "params": {
             "id_stage": id_stage,
+            "id_etudiant": id_etudiant,
         },
         "allowedRolesRequester":  {
             "roles": ["responsable_etudes"],
@@ -189,17 +193,20 @@ def patch_etudiant_stage(
         current_user: Annotated[User, Depends(get_current_active_user)],
         data: Dict[str, Any],
 ):
-    # ToDo il pourrait être intéressant de vérifier que le stage est bien à l'étudiant
+    # Le périmètre de l'enseignant est celui de l'étudiant de l'URL : la requête ne touche
+    # le stage que s'il appartient à cet étudiant.
     # ToDo convert parameters to be SQLAlchemy Core compatible when it will be up
     request = {
         "request": """
                     UPDATE LNM_stage
                     SET id_enseignant = %(id_enseignant)s
-                    WHERE id_stage = %(id_stage)s
+                    WHERE id_stage = %(id_stage)s 
+                      AND id_etudiant = %(id_etudiant)s
         """,
         "params": {
             "id_enseignant": data['id_enseignant'],
             "id_stage": id_stage,
+            "id_etudiant": id_etudiant,
         },
         "allowedRolesRequester":  {
             "roles": ["responsable_etudes"],

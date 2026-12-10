@@ -342,3 +342,63 @@ def test_assignable_list_empty_for_student(call_as, db):
     )
     r, ids = assignable_ids(call_as, student)
     assert r.status_code == 200 and ids == []
+
+
+# ─────────────────────────────────────────────
+# Modification et suppression d'un stage
+#   Même périmètre que la création : la filière et l'année RÉELLES de l'étudiant
+#   du stage, jamais celles que la requête prétend.
+# ─────────────────────────────────────────────
+
+def insert_stage(db, id_etudiant: int) -> int:
+    cur = db.execute(
+        "INSERT INTO LNM_stage (entreprise, intitule, description, ville, date_debut, date_fin, nature, id_etudiant)"
+        " VALUES ('ACME', ?, 'desc', 'Annecy', '2027-04-01', '2027-08-31', 'ingénieur', ?)",
+        (f"Stage {id_etudiant}", id_etudiant),
+    )
+    db.commit()
+    return cur.lastrowid
+
+
+def stage_exists(db, id_stage: int) -> bool:
+    return db.execute("SELECT 1 FROM LNM_stage WHERE id_stage = ?", (id_stage,)).fetchone() is not None
+
+
+def tutor_of(db, id_stage: int):
+    return db.execute("SELECT id_enseignant FROM LNM_stage WHERE id_stage = ?", (id_stage,)).fetchone()[0]
+
+
+@pytest.mark.parametrize("profile, id_etudiant, allowed", MATRIX)
+def test_delete_stage_according_to_responsibility(call_as, db, profile, id_etudiant, allowed):
+    teacher = make_teacher(50, profile, PROFILES[profile])
+    id_stage = insert_stage(db, id_etudiant)
+
+    r = call_as(teacher, "DELETE", f"/etudiants/{id_etudiant}/stages/{id_stage}")
+
+    assert (r.status_code == 200) == allowed, r.text
+    assert stage_exists(db, id_stage) != allowed
+
+
+@pytest.mark.parametrize("profile, id_etudiant, allowed", MATRIX)
+def test_update_stage_according_to_responsibility(call_as, db, profile, id_etudiant, allowed):
+    teacher = make_teacher(50, profile, PROFILES[profile])
+    id_stage = insert_stage(db, id_etudiant)
+
+    r = call_as(teacher, "PATCH", f"/etudiants/{id_etudiant}/stages/{id_stage}",
+                json={"id_enseignant": 7})
+
+    assert (r.status_code == 200) == allowed, r.text
+    assert tutor_of(db, id_stage) == (7 if allowed else None)
+
+
+def test_stage_of_another_student_is_untouched_through_an_allowed_student(call_as, db):
+    """Le périmètre vaut pour le stage visé, pas pour l'identifiant d'étudiant de l'URL."""
+    teacher = make_teacher(50, "resp_IDU_3", [stage(filiere="IDU", annee="3")])
+    id_stage_sea = insert_stage(db, 201)
+
+    delete = call_as(teacher, "DELETE", f"/etudiants/101/stages/{id_stage_sea}")
+    patch = call_as(teacher, "PATCH", f"/etudiants/101/stages/{id_stage_sea}", json={"id_enseignant": 7})
+
+    assert stage_exists(db, id_stage_sea)
+    assert tutor_of(db, id_stage_sea) is None
+    assert delete.status_code == 200 and patch.status_code == 200  # aucune ligne ne correspond
