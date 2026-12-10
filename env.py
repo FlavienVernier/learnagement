@@ -297,6 +297,13 @@ def __generate_base_env(env: str) ->dict :
         pma_password = __ask("phpMyAdmin BasicAuth password: ", secret=True)
         default_env_vars["PMA_BASICAUTH"] = __generate_basic_auth(pma_user, pma_password)
 
+        # Restriction d'accès à phpMyAdmin (listes séparées par des virgules, vide = rien)
+        # Si les trois sont vides, phpMyAdmin est fermé via Traefik (voir docker_compose.py)
+        print(f"{YELLOW}phpMyAdmin access restriction (empty everywhere = phpMyAdmin closed through Traefik){NC}")
+        default_env_vars["PHPMYADMIN_ALLOW_IPS"] = __ask("phpMyAdmin allowed IPs (ex: 193.48.120.12): ") or ""
+        default_env_vars["PHPMYADMIN_ALLOW_CIDRS"] = __ask("phpMyAdmin allowed IP ranges (ex: 192.168.1.0/24): ") or ""
+        default_env_vars["PHPMYADMIN_ALLOW_HOSTS"] = __ask("phpMyAdmin allowed host names (ex: bastion.example.org): ") or ""
+
     # URLs canoniques, calculées une seule fois selon le mode
     default_env_vars.update(__public_urls(default_env_vars, env))
 
