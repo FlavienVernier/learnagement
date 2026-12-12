@@ -1,6 +1,25 @@
 <?php
     session_start();
 
+    // Cookie lu par Dash : même hôte, autre port. Sans attribut Domain il ne part jamais vers un
+    // sous-domaine (les projets des étudiants) ; le jeton ne passe plus par l'URL.
+    const TOKEN_COOKIE = "lnm_token";
+
+    function isHttpsRequest(): bool {
+        return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || ($_ENV['ENV'] ?? getenv('ENV')) === 'prod';
+    }
+
+    function setTokenCookie(string $jwt, int $expires) {
+        setcookie(TOKEN_COOKIE, $jwt, [
+            'expires' => $expires,
+            'path' => '/',
+            'secure' => isHttpsRequest(),
+            'httponly' => true,
+            'samesite' => 'Strict',
+        ]);
+    }
+
     function requireAuth($user, $router) {
         if (!$user) {
             $router->redirect('login');
@@ -75,6 +94,7 @@
         $_SESSION["type"] = $type;
         $_SESSION["id"] = $id;
         $_SESSION["jwt_token"] = $jwt;
+        setTokenCookie($jwt, 0);
     }
 
     function loginFromCas(array $userFromDb): void {
@@ -95,6 +115,7 @@
             $_SESSION["email"] = null;
             $_SESSION["type"] = null;
             $_SESSION["id"] = null;
+            setTokenCookie('', time() - 3600);
 
             $cookieFile = '/tmp/intranet_cookies_' . session_id() . '.txt';
 
