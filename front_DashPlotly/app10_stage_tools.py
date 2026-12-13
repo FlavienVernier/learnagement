@@ -26,17 +26,20 @@ def get_stages_by_studentId(token, studentId):
 def get_stages_with_supervisorId(token):
     df = app_tools.get_endpoint(
         url = app_tools.get_python_backend_url("/etudiants/stages"),
-        token = token)
-    df = df.dropna()
-    #df = df[df.notnull().any(axis=1)]
-    return df
+        token = token
+    )
+    if df.empty:
+        return df
+    return df[df["id_stage"].notna() & df["id_enseignant"].notna()].copy()
 
 def get_stages_without_supervisorId(token):
     df = app_tools.get_endpoint(
         url = app_tools.get_python_backend_url("/etudiants/stages"),
-        token=token)
-    df = df[df.isnull().any(axis=1)]
-    return df
+        token=token
+    )
+    if df.empty:
+        return df
+    return df[df["id_stage"].notna() & df["id_enseignant"].isna()].copy()
 
 def get_students_without_stage(token):
     df = app_tools.get_endpoint(
@@ -44,7 +47,26 @@ def get_students_without_stage(token):
         token = token)
     return df
 
-def add_stage(token, entreprise, sujet, mission, ville, start_date, end_date, id_etudiant, id_enseignant):
+def get_stage_locations(token):
+    df = app_tools.get_endpoint(
+        url=app_tools.get_python_backend_url("/stages/locations"),
+        token=token
+    )
+    return df
+
+def set_stage_location(token, id_stage, pays, latitude, longitude):
+    df = app_tools.patch_endpoint(
+        url=app_tools.get_python_backend_url(f"/stages/{id_stage}/location"),
+        data={
+            "pays": pays,
+            "latitude": latitude,
+            "longitude": longitude,
+        },
+        token=token
+    )
+    return df
+
+def add_stage(token, entreprise, sujet, mission, ville, start_date, end_date, id_etudiant, id_enseignant, pays=None, latitude=None, longitude=None):
     try:
         df = app_tools.post_endpoint(
             url = app_tools.get_python_backend_url(f"/etudiants/{id_etudiant}/stage"),
@@ -52,6 +74,9 @@ def add_stage(token, entreprise, sujet, mission, ville, start_date, end_date, id
                     'intitule':sujet,
                     'description':mission,
                     'ville':ville,
+                    'pays':pays,
+                    'latitude':latitude,
+                    'longitude':longitude,
                     'date_debut':start_date,
                     'date_fin':end_date,
                     'nature':"",

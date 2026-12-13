@@ -7,7 +7,7 @@ import plotly.graph_objects as go
 import app10_stage_tools
 import app_tools
 from datetime import date, datetime
-
+import pandas as pd
 
 
 def get_entreprises(token):
@@ -196,6 +196,111 @@ def update_pie_chart(token, nom_promo=None):
 
     return dcc.Graph(id='pie_chart', figure=fig)
 
+def get_stage_locations_for_promo(token, nom_promo):
+    df = app10_stage_tools.get_stage_locations(token)
+
+    if nom_promo and not df.empty:
+        df = df[df["promo"] == nom_promo]
+
+    return df
+
+def build_stage_map(df):
+    fig = go.Figure()
+
+    if df.empty:
+        fig.add_annotation(
+            text="Aucun stage pour cette sélection.",
+            showarrow=False,
+        )
+        fig.update_layout(title="Lieux des stages enregistrés")
+    else:
+        df = df.copy()
+
+        df["latitude"] = pd.to_numeric(df["latitude"], errors="coerce")
+        df["longitude"] = pd.to_numeric(df["longitude"], errors="coerce")
+
+        located = df.dropna(subset=["latitude", "longitude"])
+        located = located[
+            located["latitude"].between(-90, 90)
+            & located["longitude"].between(-180, 180)
+        ]
+
+        unlocated_count = len(df) - len(located)
+
+        if located.empty:
+            fig.add_annotation(
+                text=(
+                    f"Aucun stage avec des coordonnées valides. "
+                    f"{unlocated_count} stage(s) à localiser."
+                ),
+                showarrow=False,
+            )
+            fig.update_layout(title="Lieux des stages enregistrés")
+        else:
+            grouped = (
+                located.groupby(
+                    ["ville", "pays", "latitude", "longitude"],
+                    dropna=False,
+                    as_index=False,
+                )
+                .agg(nombre_stages=("id_stage", "count"))
+            )
+
+            grouped["ville_affiche"] = grouped["ville"].fillna(
+                "Ville non renseignée"
+            )
+            grouped["pays_affiche"] = grouped["pays"].fillna(
+                "Pays non renseigné"
+            )
+
+            fig.add_trace(go.Scattergeo(
+                lat=grouped["latitude"],
+                lon=grouped["longitude"],
+                mode="markers",
+                customdata=grouped[
+                    ["ville_affiche", "pays_affiche", "nombre_stages"]
+                ],
+                marker={
+                    "size": grouped["nombre_stages"].map(
+                        lambda n: 12 + min(int(n), 20) * 2
+                    ),
+                    "color": grouped["nombre_stages"],
+                    "colorscale": "Viridis",
+                    "showscale": True,
+                    "colorbar": {"title": "Stages"},
+                    "line": {"width": 1, "color": "white"},
+                },
+                hovertemplate=(
+                    "<b>%{customdata[0]}</b><br>"
+                    "%{customdata[1]}<br>"
+                    "%{customdata[2]} stage(s)"
+                    "<extra></extra>"
+                ),
+            ))
+
+            fig.update_geos(
+                fitbounds="locations",
+                showcountries=True,
+                showland=True,
+                landcolor="#F1F5F9",
+                showocean=True,
+                oceancolor="#EAF4FB",
+            )
+            fig.update_layout(
+                title=(
+                    f"Lieux des stages — {len(located)} localisé(s), "
+                    f"{unlocated_count} non localisé(s)"
+                ),
+                geo={"projection_type": "natural earth"},
+            )
+
+    fig.update_layout(
+        height=520,
+        margin={"l": 10, "r": 10, "t": 60, "b": 10},
+    )
+
+    return dcc.Graph(id="stage_map", figure=fig)
+
 
 # Définition de la mise en page de l'application
 app10_administratif_layout = html.Div(children=[
@@ -217,6 +322,7 @@ app10_administratif_layout = html.Div(children=[
             update_pie_chart(token=None)
             #dcc.Graph(figure=go.Figure(data=[go.Pie(labels=["Stages"], values=[1], hole=.3)]))
        ]),
+    html.Div(id="div_stage_map"),
     html.Br(),
     html.Div([
         html.H2(children='Nouveau stage'),
@@ -321,6 +427,18 @@ def register_callbacks(app):
         entreprise_options = [{'label': v, 'value': v} for v in get_entreprises(token)]
         return promo_options, etudiant_options, entreprise_options, get_teachers(token)
 
+    @app.callback(
+        Output("div_stage_map", "children"),
+        Input("user_id", "data"),
+        Input("app10_filtre_promo", "value"),
+        State("token", "data"),
+    )
+    def refresh_stage_map(user_id, nom_promo, token):
+        if not token:
+            raise PreventUpdatez
+        df = get_stage_locations_for_promo(token, nom_promo)
+        return build_stage_map(df)
+    
     @app.callback(
         Output(component_id='div_stages_with_supervisor', component_property='children'),
         Output(component_id='div_stages_without_supervisor', component_property='children'),

@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from typing import Annotated, Dict, Any, Optional
 from pydantic import BaseModel, model_validator
 
@@ -469,6 +469,101 @@ def get_etudiants_stages(
     #    request["allowedRolesRequester"] += [current_user.ExplicitSecondaryK]
     return db_request(current_user, SQLRequest(**request))
 
+def _stage_coordinates(data: Dict[str, Any]):
+    latitude = data.get("latitude")
+    longitude = data.get("longitude")
+
+    if latitude in (None, "") and longitude in (None, ""):
+        return None, None
+
+    if latitude in (None, "") or longitude in (None, ""):
+        raise HTTPException(
+            status_code=422,
+            detail="Latitude et longitude doivent être renseignées ensemble",
+        )
+
+    try:
+        latitude = float(latitude)
+        longitude = float(longitude)
+    except (TypeError, ValueError) as error:
+        raise HTTPException(
+            status_code=422,
+            detail="Latitude et longitude doivent être des nombres",
+        ) from error
+
+    if not -90 <= latitude <= 90:
+        raise HTTPException(status_code=422, detail="Latitude hors limites")
+
+    if not -180 <= longitude <= 180:
+        raise HTTPException(status_code=422, detail="Longitude hors limites")
+
+    return latitude, longitude
+
+@router.get(
+    "/stages/locations",
+    tags=["administratif", "internship"],
+    summary="Internship locations",
+    description="Return stage locations for the map without student details",
+)
+def get_stage_locations(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+):
+    request = {
+        "request": """
+            SELECT
+                LNM_stage.id_stage,
+                LNM_stage.`ville`,
+                LNM_stage.`pays`,
+                LNM_stage.`latitude`,
+                LNM_stage.`longitude`,
+                ExplicitSecondaryKs_LNM_promo.ExplicitSecondaryK AS promo
+            FROM LNM_stage
+            JOIN LNM_etudiant
+              ON LNM_etudiant.id_etudiant = LNM_stage.id_etudiant
+            JOIN ExplicitSecondaryKs_LNM_promo
+              ON ExplicitSecondaryKs_LNM_promo.id_promo = LNM_etudiant.id_promo
+            ORDER BY LNM_stage.`pays`, LNM_stage.`ville`;
+        """,
+        "allowedRolesRequester": ["responsable_etudes", "responsable_stages"],
+    }
+    return db_request(current_user, SQLRequest(**request))
+
+
+@router.patch(
+    "/stages/{id_stage:int}/location",
+    tags=["administratif", "internship"],
+    summary="Update an internship location",
+    description="Update the country and coordinates of a stage",
+)
+def patch_stage_location(
+    id_stage: int,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    data: Dict[str, Any],
+):
+    latitude, longitude = _stage_coordinates(data)
+
+    pays = data.get("pays")
+    if isinstance(pays, str):
+        pays = pays.strip() or None
+
+    request = {
+        "request": """
+            UPDATE LNM_stage
+            SET pays = %(pays)s,
+                latitude = %(latitude)s,
+                longitude = %(longitude)s
+            WHERE id_stage = %(id_stage)s
+        """,
+        "params": {
+            "id_stage": id_stage,
+            "pays": pays,
+            "latitude": latitude,
+            "longitude": longitude,
+        },
+        "allowedRolesRequester": ["responsable_stages"],
+    }
+    return db_request(current_user, SQLRequest(**request))
+
 ######################################################
 #
 # Post
@@ -484,20 +579,26 @@ def post_etudiant_stage(
     current_user: Annotated[User, Depends(get_current_active_user)],
     data: Dict[str, Any],
 ):
+    latitude, longitude = _stage_coordinates(data)
+
+    pays = data.get("pays")
+    if isinstance(pays, str):
+        pays = pays.strip() or None
+    
     # ToDo convert parameters to be SQLAlchemy Core compatible when it will be up
     if not 'id_enseignant' in data or not data['id_enseignant']:
         data['id_enseignant'] = 'null'
         request = {
             "request" : """ 
-                        INSERT INTO `LNM_stage` (`entreprise`, `intitulé`, `description`, `ville`, `date_debut`, `date_fin`, `nature`, `id_etudiant`) 
-                        VALUES (%(entreprise)s, %(intitule)s, %(description)s, %(ville)s, %(date_debut)s, %(date_fin)s, %(nature)s, %(id_etudiant)s)
+                        INSERT INTO `LNM_stage` (`entreprise`, `intitulé`, `description`, `ville`, `pays`, `latitude`, `longitude`, `date_debut`, `date_fin`, `nature`, `id_etudiant`) 
+                        VALUES (%(entreprise)s, %(intitule)s, %(description)s, %(ville)s, %(pays)s, %(latitude)s, %(longitude)s, %(date_debut)s, %(date_fin)s, %(nature)s, %(id_etudiant)s)
             """,
         }
     else:
         request = {
             "request" : """ 
-                        INSERT INTO `LNM_stage` (`entreprise`, `intitulé`, `description`, `ville`, `date_debut`, `date_fin`, `nature`, `id_etudiant`, `id_enseignant`) 
-                        VALUES (%(entreprise)s, %(intitule)s, %(description)s, %(ville)s, %(date_debut)s, %(date_fin)s, %(nature)s, %(id_etudiant)s, %(id_enseignant)s)
+                        INSERT INTO `LNM_stage` (`entreprise`, `intitulé`, `description`, `ville`, `pays`, `latitude`, `longitude`, `date_debut`, `date_fin`, `nature`, `id_etudiant`, `id_enseignant`) 
+                        VALUES (%(entreprise)s, %(intitule)s, %(description)s, %(ville)s, %(pays)s, %(latitude)s, %(longitude)s, %(date_debut)s, %(date_fin)s, %(nature)s, %(id_etudiant)s, %(id_enseignant)s)
             """,
         }
     request.update({
@@ -506,6 +607,9 @@ def post_etudiant_stage(
             "intitule": data['intitule'],
             "description": data['description'],
             "ville": data['ville'],
+            "pays": pays,
+            "latitude": latitude,
+            "longitude": longitude,
             "date_debut": data['date_debut'],
             "date_fin": data['date_fin'],
             "nature": data['nature'],
