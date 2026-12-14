@@ -225,12 +225,12 @@ def __dbData_configuration__():
     try:
         os.makedirs(data_folder, exist_ok=False) # if it exists, an exception is thrown
 
-        print("If you want an initial data set, put it into 'db/data' folder with name matches with [0-9]*.sql.")
+        print(f"If you want an initial data set, put it into '{data_folder}' folder with name matches with [0-9]*.sql.")
         print("Free data samples are available at 'db/freeData' folder.")
         input("Then press enter")
             
     except OSError as error:
-        logging.info(f"{GREEN}Data already exist in 'db/data'!{NC}")
+        logging.info(f"{GREEN}Data already exist in '{data_folder}'!{NC}")
 
     os.chdir(DB_DIR)
     subprocess.run([sys.executable, "insertPrivateData.py"], check=True)
@@ -404,7 +404,8 @@ def __from_scratch__():
             logging.exception(e.output)
 
         try:
-            shutil.rmtree(os.path.join("db", "data"), ignore_errors=True)
+            # Never delete user data !!!
+            #shutil.rmtree(os.path.join("db", "data"), ignore_errors=True)
             shutil.rmtree(os.path.join("db", "docker-entrypoint-initdb.d"), ignore_errors=True)
             os.remove(os.path.join("docker", "docker-compose.yml"))
         except FileNotFoundError as e:
