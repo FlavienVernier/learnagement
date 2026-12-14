@@ -95,13 +95,15 @@ class FlaskAuth(Dash):
             data = request.get_json(silent=True) or {}
             output = data.get("output", "")
 
-            # Le callback qui écrit dans 'token' (render_page) est exempté : c'est lui qui pose
-            # session["token"] à partir du jwt_token de l'URL, qu'il valide lui-même (decode_token).
+            # Le callback qui écrit dans 'token' (render_page) est exempté : il lit lui-même le
+            # cookie lnm_token et le valide (decode_token).
             # Il a plusieurs sorties, donc on teste l'appartenance et non l'égalité.
             if AUTH_BOOTSTRAP_OUTPUT in callback_outputs(output):
                 return None
 
-            if not is_token_valid(session.get("token")):
+            # Le cookie lnm_token fait foi, pas la session Flask : la déconnexion PHP l'efface,
+            # et les callbacks doivent alors être refusés même si session["token"] est encore valide.
+            if not is_token_valid(token_from_cookie()):
                 session.pop("token", None)
                 return jsonify({"error": "unauthorized"}), 401
             return None
