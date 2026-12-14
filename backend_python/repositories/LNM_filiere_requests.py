@@ -162,7 +162,7 @@ __requests = {
                     WHEN LNM_stage.id_stage IS NULL THEN 'no-internship'
                     WHEN LNM_enseignant.id_enseignant IS NULL THEN 'pending'
                     ELSE 'completed'
-                END AS status
+                END AS "status"
             FROM LNM_etudiant
             JOIN ExplicitSecondaryKs_LNM_etudiant ON ExplicitSecondaryKs_LNM_etudiant.id_etudiant = LNM_etudiant.id_etudiant
             JOIN LNM_promo ON LNM_promo.id_promo = LNM_etudiant.id_promo

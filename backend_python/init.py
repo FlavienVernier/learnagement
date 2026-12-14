@@ -198,14 +198,16 @@ def build_secondary_key_request(schema, table):
     select_prim_fields = ", ".join(secondary_key_request_dict["SELECT_PRIM"])
     from_clause = f"{schema.quote(table)} {secondary_key_request_dict['FROM']}"
 
-    # Nom de vue et alias ExplicitSecondaryK volontairement non quotés :
-    # les requêtes de l'API les référencent sans guillemets.
+    # ToDo Refactoring required
+    # NORME : exception connue (en attente de refactoring pour respecter la norme).
+    # Le nom de vue et l'alias ExplicitSecondaryK restent sans guillemets, car les
+    # requêtes de l'API les référencent ainsi (sous PostgreSQL : explicitsecondaryk).
     return f"""
         CREATE OR REPLACE VIEW ExplicitSecondaryKs_{table} AS
-        SELECT {schema.quote(table)}.{schema.quote(primary_key_field)} AS id,
-               CONCAT_WS(' ', {select_fields}) AS ExplicitSecondaryK,
-               {select_prim_fields}
-        FROM {from_clause}
+            SELECT {schema.quote(table)}.{schema.quote(primary_key_field)} AS "id",
+                   CONCAT_WS(' ', {select_fields})                         AS ExplicitSecondaryK,
+                   {select_prim_fields}
+            FROM {from_clause}
     """
 
 
