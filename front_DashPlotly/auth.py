@@ -13,6 +13,16 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(
 
 load_dotenv()
 
+# Cookie posé par le front PHP sur le même hôte : le jeton ne passe pas par l'URL.
+# Un jeton reçu en argument d'URL n'est jamais lu.
+TOKEN_COOKIE = "lnm_token"
+
+
+def token_from_cookie():
+    """Le jeton de la requête en cours, ou None s'il n'y en a pas."""
+    return request.cookies.get(TOKEN_COOKIE) or None
+
+
 def _load_signing_key() -> str:
     key = os.getenv("JWT_SIGNING_KEY", "").strip()
     if not key:

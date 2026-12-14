@@ -6,9 +6,7 @@ import os
 import dash_bootstrap_components as dbc
 from flask import session, jsonify
 from dash import Input, Output, dcc, html, State
-from urllib.parse import urlparse
-from urllib.parse import parse_qs
-from auth import FlaskAuth, decode_token
+from auth import FlaskAuth, decode_token, token_from_cookie
 
 from core.logging import logger
 
@@ -141,7 +139,7 @@ if environment == "dev":
 
 #SECRET_KEY = os.getenv("INSTANCE_SECRET").encode()
 
-def render_sidebar(section, token_arg, status):
+def render_sidebar(section, status):
     # AJOUTE CES DEUX LIGNES POUR LE DÉBOGAGE :
     logger.info(f"====== CRÉATION DU MENU POUR : {section} ======")
     logger.info(f"====== CONTENU DU MENU : {menu_items[section]} ======")
@@ -155,7 +153,7 @@ def render_sidebar(section, token_arg, status):
     # Navigation
     navs = []
     for label, key in menu_items[section]:
-        href = f"/{section}/{key}?" + token_arg 
+        href = f"/{section}/{key}"
         icon_class = icon_map.get(key, 'fa-solid fa-circle')  # icône par défaut si manquante
         navs.append(
             dbc.NavLink([
@@ -219,15 +217,12 @@ app.layout = html.Div([
 )
 def update_sidebar(url, pathname, status):
     logger.info("update_sidebar")
-    args=url.strip().split('?')
-    if len(args) > 1:
-        token_arg = args[1]
     if pathname and pathname.startswith('/enseignant'):
-        return render_sidebar('enseignant', token_arg, status)
+        return render_sidebar('enseignant', status)
     elif pathname and pathname.startswith('/etudiant'):
-        return render_sidebar('etudiant', token_arg, status)
+        return render_sidebar('etudiant', status)
     elif pathname and pathname.startswith('/administratif'):
-        return render_sidebar('administratif', token_arg, status)
+        return render_sidebar('administratif', status)
     else:
         # Chemin non reconnu : sidebar vide ou message par défaut
         return html.Div([
@@ -251,7 +246,11 @@ def update_sidebar(url, pathname, status):
 
 def render_page(url, pathname, token):
     try:
-        jwt_token, user_id, main_role, status = check_auth_token(url) # if token is none, check_auth_token will get it
+        jwt_token, user_id, main_role, status = check_auth_token()
+        if status == "no token":
+            instance_url = os.getenv("INSTANCE_URL")
+            return html.Div([html.A(href=f"{instance_url}/logout", target="_top",
+                    children="No Token, session closed, connection required.")]), jwt_token, user_id, main_role, status
         page_content = render_page_content(url, pathname, jwt_token)
         return page_content, jwt_token, user_id, main_role, status
     except Exception as e:
@@ -263,20 +262,17 @@ def render_page(url, pathname, token):
                     children="Session closed, connection required.")]), "-1", "none", "none", "no token"
 
 
-def check_auth_token(url):
+def check_auth_token():
     logger.info("check_auth_token")
 
-    parsed_url = urlparse(url)
-    instance_url = os.getenv("INSTANCE_URL")
-
-    jwt_token = parse_qs(parsed_url.query)['jwt_token'][0]
-
-    session['token'] = jwt_token
+    jwt_token = token_from_cookie()
 
     if not jwt_token:
         logger.info("no token")
-        app.layout = html.Div([html.A(href=f"{instance_url}/logout", target="_top", children="No Token, session closed, connection required.")])
+        session.pop('token', None)
         return "-1", "none", "none", "no token"
+
+    session['token'] = jwt_token
     #try:
     payload = decode_token(jwt_token)
     # Attach user info to the Flask global context
@@ -354,6 +350,8 @@ if __name__ == '__main__':
             "keyfile": os.path.join(ssl_dir, "key.pem"),
             # Logs d'accès et d'erreurs vers stdout/stderr
             "accesslog": "-",        # Access log vers stdout
+            # chemin sans argument d'URL : un jeton reçu en query string ne doit jamais être journalisé
+            "access_log_format": '%(h)s "%(m)s %(U)s" %(s)s %(b)s "%(a)s"',
             "errorlog": "-",         # Error log vers stderr
             "loglevel": "info",      # Niveau de log
             # Optionnel : capturer les print() de votre app Flask
