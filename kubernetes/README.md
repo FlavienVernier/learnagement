@@ -353,7 +353,7 @@ Ce que cela montre :
   30 s pour le backend (démarrage de Python et vérification des vues SQL). **Avec 2 copies, l'utilisateur ne voit
   rien** : la Gateway envoie les requêtes à la copie restante.
 - Les 3 pages du test (`/dashboard`, `/dashboard/annuaire`, `/dashboard/profile`) n'appellent pas le backend avec un
-  compte enseignant (`profile.php` ne l'appelle que pour un étudiant). La coupure du backend n'apparaît donc pas
+  compte administratif (`profile.php` ne l'appelle que pour un étudiant). La coupure du backend n'apparaît donc pas
   dans le CSV, mais elle touche tout ce qui passe par lui : connexion, Next.js, Dash.
 - MySQL et Redis gardent des données et n'existent qu'en un exemplaire (voir [problèmes connus](#côté-kubernetes)).
 

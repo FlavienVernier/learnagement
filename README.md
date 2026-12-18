@@ -94,7 +94,7 @@ flowchart LR
 
 Le Backend est connecté aux deux réseaux; MySQL et phpMyAdmin sont sur Back. Le port MySQL n'est pas publié sur l'hôte. Groq est appelé directement par le chatbot Dash; aucun service IA autonome ni Ollama n'est représenté comme composant Learnagement confirmé.
 
-Pour les ressources Kubernetes préliminaires et leurs limites, consulter [la documentation de la base](kubernetes/base/README.md) et [la checklist de déploiement](docs/kubernetes-deployment-checklist.md). Les manifests n'ont pas été appliqués à un cluster.
+L'application tourne aussi sur **Kubernetes**, sur un cluster local (Docker Desktop) ; il n'y a pas encore de déploiement en production. Pour l'essayer : [guide pas à pas](#ouvrir-lapplication-avec-kubernetes-pas-à-pas). Pour les détails : [guide Kubernetes complet](kubernetes/README.md) et [checklist de déploiement](docs/kubernetes-deployment-checklist.md).
 
 ## Prérequis
 OS X, Unix or Windows,
@@ -157,6 +157,115 @@ source .venv/bin/activate
 python Learnagement.py start --env prod
 ```
 Note, containers will rebuild.
+
+
+## Ouvrir l'application avec Kubernetes (pas à pas)
+
+Ce guide s'adresse à une personne qui n'a **jamais utilisé Kubernetes**. À la fin, l'application complète tourne sur
+votre PC Windows, avec des données de test. Un seul script fait presque tout.
+
+En deux mots : **Docker** met chaque service (PHP, backend, base de données...) dans une boîte, l'**image**.
+**Kubernetes** lance ces boîtes, les surveille et les relance si elles s'arrêtent. Une boîte qui tourne s'appelle un
+**pod**.
+
+### 1. Installer les outils (une seule fois)
+
+Il faut un PC Windows avec 16 Go de RAM conseillés (avec 12 Go cela fonctionne, mais lentement), une quinzaine de Go
+libres sur le disque et une connexion internet.
+
+1. Installer [Docker Desktop](https://www.docker.com/products/docker-desktop/), puis redémarrer le PC si c'est demandé.
+2. Installer [Git](https://git-scm.com/download/win), avec les options par défaut.
+3. Ouvrir Docker Desktop, aller dans **Settings → Kubernetes**, cocher **Enable Kubernetes**, choisir **Kubeadm** si le
+   type de cluster est demandé, puis cliquer sur **Apply**. La première activation prend quelques minutes.
+
+La commande `kubectl`, qui sert à parler à Kubernetes, est installée avec Docker Desktop.
+
+### 2. Vérifier que Kubernetes est prêt
+
+Ouvrir **PowerShell** (menu Démarrer → taper « PowerShell ») et lancer :
+
+```powershell
+kubectl config use-context docker-desktop
+kubectl get nodes
+```
+
+La deuxième commande doit afficher une ligne avec `docker-desktop` et `Ready`. Sinon, attendre que Docker Desktop
+indique que Kubernetes est démarré, puis recommencer.
+
+### 3. Récupérer le code
+
+```powershell
+git clone -b feature/orchestration https://github.com/FlavienVernier/learnagement.git
+cd learnagement
+```
+
+Toutes les commandes suivantes se lancent depuis ce dossier `learnagement`.
+
+### 4. Lancer l'application
+
+Si Learnagement tourne déjà avec Docker Compose, l'arrêter d'abord (`python Learnagement.py stop`) : les deux utilisent
+les mêmes adresses.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\kubernetes\test-local.ps1
+```
+
+`-ExecutionPolicy Bypass` autorise ce script pour cette fois seulement : Windows bloque les scripts par défaut.
+
+Le script construit les images, crée des mots de passe de test, installe la base avec ses données et démarre tous les
+services. **Le premier lancement est long** (plusieurs Go à télécharger) : c'est normal s'il semble ne rien se passer
+pendant plusieurs minutes. Fermer les applications inutiles aide beaucoup.
+
+C'est terminé quand `=== 6. Result ===` s'affiche, suivi de la liste des pods.
+
+### 5. Vérifier
+
+```powershell
+kubectl -n learnagement get pods
+```
+
+| Ce qui est affiché | Ce que cela veut dire |
+|---|---|
+| `1/1` et `Running` | le service fonctionne |
+| `0/1` et `Completed` sur `backend-init` | normal : cette tâche prépare la base, puis s'arrête |
+| `0/1` et `Running`, ou `Init:0/1` | le service démarre encore : attendre et relancer la commande |
+| `ImagePullBackOff` ou `ErrImagePull` | une image manque : relancer l'étape 4 |
+| `CrashLoopBackOff` | le service plante : voir « En cas de problème » |
+
+### 6. Ouvrir l'application
+
+| Interface | Adresse |
+|---|---|
+| **PHP (commencer par celle-ci)** | http://localhost:40080 |
+| Next.js | http://localhost:43000 |
+| Dash | http://localhost:48050 |
+
+Se connecter avec l'adresse e-mail et le mot de passe d'un des [comptes de test](#utilisation). Ces comptes et les
+mots de passe créés par le script ne servent qu'aux tests : ne jamais les utiliser sur un vrai serveur.
+
+### 7. Arrêter et relancer
+
+- **Arrêter** : quitter Docker Desktop. Les données sont conservées.
+- **Relancer** : ouvrir Docker Desktop et attendre quelques minutes, l'application redémarre toute seule.
+- **Après une modification du code** : relancer l'étape 4.
+- **Après une modification des fichiers `kubernetes/` seulement** : ajouter `-SkipBuild` à la fin de la commande de
+  l'étape 4, ce qui évite de reconstruire les images.
+- **Tout supprimer, base de données comprise** : `kubectl delete namespace learnagement`, puis relancer l'étape 4 pour
+  repartir de zéro.
+
+### En cas de problème
+
+| Problème | Solution |
+|---|---|
+| `kubectl` n'est pas reconnu | fermer et rouvrir PowerShell après l'installation de Docker Desktop |
+| `Unable to connect to the server` | Docker Desktop ou Kubernetes est arrêté : ouvrir Docker Desktop et attendre |
+| `does not look like a LOCAL cluster` | le script refuse tout cluster qui n'est pas sur ce PC : refaire l'étape 2 |
+| Le script s'arrête pendant un téléchargement ou sur `timed out` | relancer l'étape 4 : ce qui est déjà fait est réutilisé |
+| La page ne s'ouvre pas | attendre une minute, puis vérifier les pods (étape 5) et que Docker Compose est arrêté |
+| Pages lentes ou déconnexions répétées | PC saturé : fermer des applications et attendre quelques minutes |
+| Un service plante | lire ses messages : `kubectl -n learnagement logs deploy/backend` (ou `front-php`, `front-nextjs`, `front-dash`) |
+
+Pour aller plus loin (architecture, tests, problèmes connus) : [guide Kubernetes complet](kubernetes/README.md).
 
 
 ## Utilisation
