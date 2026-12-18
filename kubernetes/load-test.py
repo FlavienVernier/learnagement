@@ -14,6 +14,8 @@ Examples:
     python kubernetes/load-test.py --email <test account e-mail> --users 30 --duration 180
     # without an account: anonymous load on the login page (PHP only, the backend is not called)
     python kubernetes/load-test.py --anonymous --users 30 --duration 120
+    # resilience test: light load, every request written with its time to a CSV file (see kubernetes/resilience-test.ps1)
+    python kubernetes/load-test.py --email <test account e-mail> --users 5 --think-time 1 --duration 960 --events events.csv
 
 Use only against a local/test deployment: this is a load generator.
 """
@@ -45,18 +47,23 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Stats:
-    def __init__(self) -> None:
+    def __init__(self, events_file=None) -> None:
         self.lock = threading.Lock()
         self.latencies: list[float] = []
         self.outcomes: Counter[str] = Counter()
         self.logins_ok = 0
         self.logins_failed = 0
+        self.events = events_file  # optional CSV: one line per request, to match failures with a moment in time
 
-    def record(self, outcome: str, latency: float | None = None) -> None:
+    def record(self, outcome: str, latency: float | None = None, user: int = -1, path: str = "") -> None:
         with self.lock:
             self.outcomes[outcome] += 1
             if latency is not None:
                 self.latencies.append(latency)
+            if self.events:
+                milliseconds = "" if latency is None else f"{latency * 1000:.0f}"
+                self.events.write(f"{time.time():.3f},{user},{path},{outcome},{milliseconds}\n")
+                self.events.flush()
 
 
 def make_opener() -> urllib.request.OpenerDirector:
@@ -99,17 +106,16 @@ def virtual_user(index: int, args, password: str | None, stats: Stats, stop_at: 
             return
     pages = ["/login", "/health"] if args.anonymous else args.pages
     while time.time() < stop_at:
-        status, location, seconds = request(opener, args.base + random.choice(pages))
+        path = random.choice(pages)
+        status, location, seconds = request(opener, args.base + path)
         if status == 0:
-            stats.record("network error / timeout")
+            stats.record("network error / timeout", user=index, path=path)
         elif status in (301, 302, 303) and "/login" in location:
-            stats.record("session lost (redirected to /login)", seconds)
-        elif status >= 500:
-            stats.record(f"HTTP {status}", seconds)
+            stats.record("session lost (redirected to /login)", seconds, index, path)
         elif status >= 400:
-            stats.record(f"HTTP {status}", seconds)
+            stats.record(f"HTTP {status}", seconds, index, path)
         else:
-            stats.record("ok", seconds)
+            stats.record("ok", seconds, index, path)
         time.sleep(args.think_time * random.uniform(0.5, 1.5))
 
 
@@ -129,6 +135,8 @@ def main() -> int:
     parser.add_argument("--email", help="test account e-mail (all virtual users share it)")
     parser.add_argument("--pages", nargs="+", default=DEFAULT_PAGES, help="pages opened after login")
     parser.add_argument("--anonymous", action="store_true", help="no login: load /login and /health only")
+    parser.add_argument("--events", metavar="CSV",
+                        help="write every request to this CSV file (time,user,path,outcome,ms), written as it goes")
     args = parser.parse_args()
 
     host = urllib.parse.urlparse(args.base).hostname or ""
@@ -142,7 +150,12 @@ def main() -> int:
             parser.error("--email is required (or use --anonymous)")
         password = os.environ.get("LOADTEST_PASSWORD") or getpass.getpass(f"Password for {args.email}: ")
 
-    stats = Stats()
+    events = None
+    if args.events:
+        events = open(args.events, "w", encoding="utf-8")
+        events.write("time,user,path,outcome,ms\n")
+        events.flush()
+    stats = Stats(events)
     stop_at = time.time() + args.ramp_up + args.duration
     print(f"{args.users} users, ramp-up {args.ramp_up:.0f} s, then {args.duration} s on {args.base} "
           f"({'anonymous' if args.anonymous else 'logged in'})...")
@@ -162,6 +175,9 @@ def main() -> int:
                 done = sum(stats.outcomes.values())
             print(f"  {time.time() - started:5.0f} s  {done} requests so far")
     elapsed = time.time() - started
+    if events:
+        events.close()
+        print(f"Every request was written to {args.events}")
 
     total = sum(stats.outcomes.values())
     print("\n=== Result ===")

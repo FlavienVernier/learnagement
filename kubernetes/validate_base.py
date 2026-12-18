@@ -50,8 +50,9 @@ EXPECTED_RESOURCES = {
 }
 # Stateless services autoscaled on CPU: (min, max) copies, sized for a single-node local cluster.
 AUTOSCALED = {
-    "front-php": (1, 4),
-    "backend": (1, 3),
+    # min 2: one copy keeps answering while a stopped copy is replaced (see resilience-test.ps1).
+    "front-php": (2, 4),
+    "backend": (2, 3),
     "front-nextjs": (1, 3),
     "front-dash": (1, 2),
 }
@@ -611,7 +612,7 @@ def main() -> None:
                 "front-php: Dockerfile must store PHP sessions in the shared Redis Service",
             )
         if name == "backend":
-            # REDIS_URL makes login_throttle.py import the redis client: it must be in the Kubernetes image, while
+            # REDIS_URL makes login_throttle.py load login_throttle_redis.py, which imports redis: it must be in the Kubernetes image, while
             # Docker Compose (backend_python/requirements.txt) must not need it.
             extra_requirements = ROOT / "backend_python" / "requirements-kubernetes.txt"
             require(

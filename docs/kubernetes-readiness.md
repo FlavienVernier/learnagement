@@ -14,7 +14,11 @@ L'application complète tourne sur un cluster **local** (Kubernetes de Docker De
 - la base est initialisée automatiquement avec des données de test ;
 - PHP et le backend fonctionnent avec **plusieurs copies** (sessions PHP et limite de mots de passe faux partagées
   dans Redis, vues SQL créées une seule fois par un Job) ;
-- **autoscaling** : PHP (1→4 copies), backend (1→3), Next.js (1→3) et Dash (1→2) suivent la charge CPU
+- **tolérance aux pannes** : PHP et le backend gardent toujours au moins 2 copies. Test de pannes sous charge : la
+  suppression d'une copie ne produit **aucune erreur** (contre 15 s d'erreurs 503 avec une seule copie de PHP).
+  MySQL et Redis restent en un exemplaire : MySQL revient en ~30 s ; un redémarrage de Redis déconnecte tous les
+  utilisateurs PHP ;
+- **autoscaling** : PHP (2→4 copies), backend (2→3), Next.js (1→3) et Dash (1→2) suivent la charge CPU
   (metrics-server + HorizontalPodAutoscaler). Avec 30 sessions simultanées ouvertes avec le même compte de
   test, PHP est passé de 1 à 4 copies et le backend de 1 à 3, avec 100 % de requêtes réussies et **aucune session
   perdue** ;
@@ -31,9 +35,9 @@ connexion CAS est refusée jusqu'à ce que le responsable de la production y met
 | Composant | Ressources Kubernetes | Fonctionne en local | Reste à faire |
 |---|---|---|---|
 | MySQL 8.4 | StatefulSet (1 copie, `OnDelete`) + PVC 10 Gi + Service interne | ✅ initialisé depuis `db/sql` + `db/freeData/small_set` | point unique de défaillance : base gérée haute disponibilité ou MySQL Operator (≥ 3 nœuds) ; sauvegarde/restauration ; migrations versionnées (les scripts d'init ne s'exécutent que sur un volume vide) |
-| Backend (FastAPI) | Deployment + HPA (1→3) + Service ClusterIP + Job `backend-init` | ✅ 3 copies testées, 0 redémarrage ; limite de mots de passe faux partagée entre les copies (Redis) | vrais groupes CAS à renseigner |
+| Backend (FastAPI) | Deployment + HPA (2→3) + Service ClusterIP + Job `backend-init` | ✅ 3 copies testées, 0 redémarrage ; limite de mots de passe faux partagée entre les copies (Redis) ; perte d'une copie sans erreur | vrais groupes CAS à renseigner |
 | Redis 7.4 | Deployment + Service interne | ✅ sessions PHP (base 0) et compteurs de mots de passe faux du backend (base 1) | aucune persistance (voulu) : un redémarrage déconnecte les utilisateurs PHP et remet les compteurs à zéro ; pas de mot de passe (protégé par les NetworkPolicy seulement) |
-| PHP / Apache | Deployment + HPA (1→4) + Service ClusterIP | ✅ connexion via la Gateway ; 1→4 copies sous charge | CAS réel (vrais groupes à renseigner, voir plus haut), TLS |
+| PHP / Apache | Deployment + HPA (2→4) + Service ClusterIP | ✅ connexion via la Gateway ; jusqu'à 4 copies sous charge ; perte d'une copie sans erreur | CAS réel (vrais groupes à renseigner, voir plus haut), TLS |
 | Next.js | Deployment + HPA (1→3) + Service ClusterIP | ✅ connexion (`POST /token` 200) | `/homepage` vide : bug applicatif, hors périmètre pour le moment (voir plus bas) |
 | Dash | Deployment + HPA (1→2) + Service ClusterIP | ✅ page affichée après connexion depuis PHP | données `/data` non fournies |
 | metrics-server | installé une fois par cluster (`test-local.ps1` en local) | ✅ `kubectl top pods` | en production : celui du fournisseur, **sans** `--kubelet-insecure-tls` (option locale uniquement) |
@@ -86,7 +90,7 @@ Ordre obtenu sans intervention : MySQL prêt → Job `backend-init` terminé (vu
 
 1. **Montée en charge** : `requests` CPU/mémoire mesurées sur le cluster cible (PHP était encore à 146 % de sa
    demande avec 4 copies) ; maximums des autoscalers adaptés à la taille du cluster ; metrics-server du fournisseur.
-   Haute disponibilité de MySQL.
+   Haute disponibilité de MySQL et de Redis (sessions conservées si Redis redémarre).
 2. **Images** : registry, tags immuables, digests des images de base, analyse de vulnérabilités.
 3. **Secrets** : gestionnaire de secrets de l'environnement cible.
 4. **Exposition** : nom de domaine, TLS, overlay production.

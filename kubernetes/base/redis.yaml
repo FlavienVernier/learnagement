@@ -2,7 +2,7 @@
 # - PHP sessions: with several front-php Pods, a session written by one Pod must be readable by the others, so PHP
 #   stores its sessions here instead of in local files (see docker/kubernetes/front-php/Dockerfile).
 # - Backend failed-login counters (REDIS_URL in backend.yaml): the login limit stays the same whatever the number of
-#   Backend copies (see backend_python/auth/login_throttle.py).
+#   Backend copies (see backend_python/auth/login_throttle_redis.py).
 # Short-lived data only: no persistence (a Redis restart logs users out and resets the counters).
 apiVersion: v1
 kind: Service

@@ -4,9 +4,11 @@
 > Objectif : faire tourner Learnagement sur Kubernetes pour supporter **plusieurs connexions simultanées**
 > (plusieurs copies de chaque service, réparties automatiquement).
 
-État au **3 décembre 2026** : l'application complète tourne sur un cluster **local** (Kubernetes de Docker Desktop),
+État au **7 décembre 2026** : l'application complète tourne sur un cluster **local** (Kubernetes de Docker Desktop),
 accessible depuis le navigateur, avec sessions partagées, initialisation de la base en un seul Job et
 **autoscaling** : PHP, le backend, Next.js et Dash ajoutent des copies d'eux-mêmes quand la charge monte.
+PHP et le backend gardent **toujours au moins 2 copies** : l'arrêt de l'une ne coupe pas le service (test de pannes,
+[étape 12](#étape-12--test-de-pannes-et-minimum-de-2-copies)).
 Il n'y a pas encore de déploiement sur un vrai serveur.
 
 ## Sommaire
@@ -73,11 +75,11 @@ Le script refuse de s'exécuter si le contexte `kubectl` n'est pas un cluster lo
             │  :40080      :43000      :48050  │   un port par interface, comme en Compose
             └────┬───────────┬───────────┬─────┘
                  │           │           │
-           front-php    front-nextjs  front-dash      (Deployments, 1 à 4 / 3 / 2 copies selon la charge)
+           front-php    front-nextjs  front-dash      (Deployments, 2 à 4 / 1 à 3 / 1 à 2 copies selon la charge)
               │   │           │           │
         redis ┘   └───────────┴─────┬─────┘
    (sessions PHP)                   │
-                                 backend  (FastAPI, 1 à 3 copies selon la charge)
+                                 backend  (FastAPI, 2 à 3 copies selon la charge)
                                     │
                                   mysql   (StatefulSet, 1 copie, volume persistant)
                                     ▲
@@ -94,6 +96,7 @@ Pourquoi chaque brique :
 | **Attente `wait-for-database`** | chaque copie du backend attend MySQL **et** la fin du Job | plus de redémarrages en boucle au lancement |
 | **Autoscalers (HPA)** + **metrics-server** | metrics-server mesure le CPU de chaque pod ; l'HPA ajoute une copie quand le CPU moyen dépasse 70 % de la demande, et en retire après 5 min de calme | supporter plus d'utilisateurs simultanés sans réserver les ressources en permanence |
 | **`RollingUpdate`** | une mise à jour démarre une nouvelle copie avant d'arrêter l'ancienne | pas de coupure pendant les mises à jour |
+| **Minimum de 2 copies** (PHP, backend) | l'autoscaler ne descend jamais sous 2 copies | si une copie s'arrête (panne, nœud redémarré), l'autre répond pendant que Kubernetes la remplace : mesuré, 0 erreur au lieu de 15 s d'erreurs 503 |
 
 Où vit la session de chaque service (ce qui détermine s'il peut avoir plusieurs copies) :
 
@@ -114,7 +117,8 @@ Où vit la session de chaque service (ce qui détermine s'il peut avoir plusieur
 | `kubernetes/overlays/local/` | ajouts **pour le test local uniquement** (Gateway, données de test, tags `ci-local`) | [overlays/local/README.md](overlays/local/README.md) |
 | `kubernetes/test-local.ps1` | script tout-en-un : build, secrets de test, déploiement, attente | ce fichier |
 | `kubernetes/validate_base.py` | validateur statique du `base` (liste exacte des 23 ressources, sécurité, réseau, autoscaling, images) | [étape 8](#étape-8--validateur-statique-et-documentation) |
-| `kubernetes/load-test.py` | test de charge : N sessions simultanées sur PHP, avec ou sans connexion (Python standard, rien à installer) | [étape 9](#étape-9--autoscaling-et-test-de-charge) |
+| `kubernetes/load-test.py` | test de charge : N sessions simultanées sur PHP, avec ou sans connexion (Python standard, rien à installer) ; `--events` enregistre chaque requête dans un CSV | [étape 9](#étape-9--autoscaling-et-test-de-charge) |
+| `kubernetes/resilience-test.ps1` | test de pannes : supprime des pods un par un (PHP, backend, MySQL, Redis) et note l'heure de chaque panne et de chaque retour | [étape 12](#étape-12--test-de-pannes-et-minimum-de-2-copies) |
 | `docker/kubernetes/` | Dockerfiles des 4 images Kubernetes (distincts de ceux de Compose) | [docker/kubernetes/README.md](../docker/kubernetes/README.md) |
 
 Règle suivie : **`base` = ce qui servira aussi en production**, **`overlays/local` = ce qui n'a de sens qu'en test**
@@ -241,11 +245,12 @@ Corrections Next.js (sans changement de comportement, elles rendent seulement le
 
   | Service | Copies min → max | Pourquoi ce maximum |
   |---|---|---|
-  | PHP | 1 → 4 | interface principale, la plus utilisée |
-  | Backend | 1 → 3 | appelé par les 3 interfaces |
+  | PHP | 2 → 4 | interface principale, la plus utilisée |
+  | Backend | 2 → 3 | appelé par les 3 interfaces |
   | Next.js | 1 → 3 | |
   | Dash | 1 → 2 | 512 Mo réservés par copie |
 
+  Le minimum de 2 copies de PHP et du backend est expliqué à l'[étape 12](#étape-12--test-de-pannes-et-minimum-de-2-copies).
   Les maximums tiennent dans la mémoire du nœud Docker Desktop (5,6 Go). MySQL et Redis ne sont pas concernés :
   ils gardent des données et n'existent qu'en un exemplaire.
 - `replicas` retiré des 4 Deployments : sinon, chaque `kubectl apply` remettrait 1 copie et annulerait l'autoscaler.
@@ -294,8 +299,9 @@ eux n'étaient pas transmis au backend dans Kubernetes :
   une IP seule), avec une attente qui double à chaque échec (30 s → 15 min). Ces compteurs étaient gardés dans la
   mémoire de chaque copie : avec 3 copies, un attaquant avait jusqu'à **15 essais au lieu de 5**, et les compteurs
   d'une copie disparaissaient à son redémarrage ou quand l'autoscaler la retirait.
-- **Correction** (code de l'application, avec l'accord de l'équipe) : `backend_python/auth/login_throttle.py` range
-  les compteurs dans Redis quand la variable `REDIS_URL` est définie. Toutes les copies partagent alors les mêmes
+- **Correction** (code de l'application, avec l'accord de l'équipe) : `backend_python/auth/login_throttle.py` contient
+  les règles et les compteurs en mémoire ; `backend_python/auth/login_throttle_redis.py` range les compteurs dans
+  Redis, et n'est utilisé que si la variable `REDIS_URL` est définie. Toutes les copies partagent alors les mêmes
   compteurs : **5 essais restent 5 essais, quel que soit le nombre de copies**. Les règles (5 / 30 essais, délais,
   oubli après 1 h) ne changent pas, ni l'appel depuis `authenticate_lnm.py`.
   - Sans `REDIS_URL` (**Docker Compose**, une seule copie), le comportement est exactement l'ancien : compteurs en
@@ -316,6 +322,58 @@ eux n'étaient pas transmis au backend dans Kubernetes :
   autorise le backend à joindre Redis (entrée de Redis et sortie du backend, port 6379). `validate_base.py` vérifie
   ces trois points, ainsi que la présence de `redis` dans l'image Kubernetes et son **absence** de
   `requirements.txt` ; 19 manifestes volontairement cassés sont refusés.
+
+### Étape 12 : test de pannes et minimum de 2 copies
+
+**Question** : que voit un utilisateur connecté quand un morceau de l'application s'arrête ? Pour y répondre, deux
+outils tournent en même temps :
+
+- `kubernetes/load-test.py --events events.csv` : 5 utilisateurs connectés ouvrent une page PHP par seconde ; chaque
+  requête est écrite dans le CSV (heure, utilisateur, page, résultat, durée) ;
+- `kubernetes/resilience-test.ps1` : ramène d'abord PHP et le backend à 1 copie (pour mesurer la situation sans
+  2e copie), puis supprime des pods l'un après l'autre (comme une panne), attend que Kubernetes les
+  remplace, puis 30 s de calme avant la panne suivante. Il note l'heure de chaque panne et de chaque retour dans
+  `resilience-log.csv`, et remet les minimums d'origine de l'autoscaler à la fin. Il refuse tout cluster non local.
+
+En croisant les deux fichiers (5 utilisateurs, 2 610 requêtes) :
+
+| Panne | Copies | Remplaçant prêt en | Ce qu'ont vu les utilisateurs |
+|---|---|---|---|
+| Aucune (référence, 40 s) | — | — | 162 requêtes, 0 erreur |
+| PHP supprimé | **1** | 12 s | **18 erreurs 503 pendant 15 s**, les 5 utilisateurs touchés (sessions conservées) |
+| PHP : 1 copie supprimée | **2** | 12 s | **0 erreur** (199 requêtes) |
+| Backend supprimé | **1** | **32 s** | pas visible dans ce test (voir ci-dessous) ; pendant 32 s, aucune copie du backend n'était prête |
+| Backend : 1 copie supprimée | **2** | 33 s | **0 erreur** (311 requêtes) |
+| MySQL redémarré | 1 (seul possible) | 29 s | 3 erreurs 504 (pages bloquées 15 s), 3 utilisateurs sur 5 |
+| Redis redémarré | 1 (seul possible) | 7 s | pages bloquées 15 s (5 erreurs 504), puis **les 5 utilisateurs déconnectés** : les sessions PHP étaient dans Redis, en mémoire seulement |
+
+Ce que cela montre :
+
+- **Avec une seule copie, une panne coupe le service** jusqu'à ce que le remplaçant soit prêt : 12 s pour PHP,
+  30 s pour le backend (démarrage de Python et vérification des vues SQL). **Avec 2 copies, l'utilisateur ne voit
+  rien** : la Gateway envoie les requêtes à la copie restante.
+- Les 3 pages du test (`/dashboard`, `/dashboard/annuaire`, `/dashboard/profile`) n'appellent pas le backend avec un
+  compte enseignant (`profile.php` ne l'appelle que pour un étudiant). La coupure du backend n'apparaît donc pas
+  dans le CSV, mais elle touche tout ce qui passe par lui : connexion, Next.js, Dash.
+- MySQL et Redis gardent des données et n'existent qu'en un exemplaire (voir [problèmes connus](#côté-kubernetes)).
+
+**Décision** : `base/hpa.yaml` fixe le minimum à **2 copies pour PHP et le backend** (au lieu de 1).
+`validate_base.py` vérifie ces valeurs. Next.js et Dash restent à 1 copie minimum : ce sont des interfaces
+secondaires, et Dash réserve 512 Mo par copie. Coût : +200m CPU et +384 Mi de mémoire réservés en permanence
+(1 050m CPU et ~2,1 Gi au total au repos).
+
+Pour relancer le test (2 terminaux PowerShell, à la racine du dépôt) :
+
+```powershell
+# Terminal 1 : 5 utilisateurs connectés (le mot de passe est demandé et n'est jamais affiché)
+python kubernetes/load-test.py --email <e-mail du compte de test> --users 5 --think-time 1 --duration 600 --events events.csv
+# Terminal 2, dès que le terminal 1 affiche les connexions :
+.\kubernetes\resilience-test.ps1 -Log resilience-log.csv
+```
+
+Le script attend 40 s avant la première panne (mesure de référence) et dure environ 7 min. Pour savoir ce qu'ont vu
+les utilisateurs pendant une panne, chercher dans `events.csv` les lignes dont l'heure (`time`, en secondes depuis
+1970) est entre celle de la panne et celle du retour dans `resilience-log.csv`.
 
 ---
 
@@ -341,6 +399,7 @@ Toutes faites sur Docker Desktop (Kubernetes v1.32.2), en repartant d'un namespa
 | Charge : 60 sessions anonymes simultanées sur PHP pendant 2 min 30, sans connexion (`load-test.py --anonymous --users 60 --think-time 0.05`) | ✅ PHP passe de **1 à 4 copies en moins de 20 s** (CPU à 449 % de la demande) ; 17 439 requêtes, 108/s, médiane 426 ms ; 1 seule erreur 503, au moment de l'ajout des copies |
 
 | Charge **avec connexion** : 30 sessions simultanées ouvertes avec **le même compte de test**, pendant 3 min (`load-test.py --email … --users 30 --duration 180`) | ✅ **30/30 connexions, 8 035 requêtes (~40/s), 100 % OK, 0 session perdue** ; PHP 1 → 4 copies et backend 1 → 3 copies ; médiane 74 ms, p95 902 ms ; débit ~35 → ~52 requêtes/s une fois les copies prêtes |
+| Pannes sous charge (`resilience-test.ps1` + `load-test.py --events`, 5 utilisateurs connectés) | ✅ avec **2 copies**, suppression d'une copie de PHP ou du backend : **0 erreur** ; avec 1 copie : 15 s d'erreurs 503 (PHP), 32 s sans backend ; MySQL revient en 29 s, Redis en 7 s mais déconnecte tout le monde ([étape 12](#étape-12--test-de-pannes-et-minimum-de-2-copies)) |
 
 Comment fonctionne le test : le script lance N « utilisateurs virtuels » en parallèle. Chacun a **son propre cookie
 de session** (comme un navigateur séparé), se connecte une fois, puis ouvre une page au hasard toutes les ~0,5 s
@@ -356,7 +415,7 @@ Limites à garder en tête :
 
 Ce que montre le test avec connexion :
 - les sessions PHP restent valides quand PHP passe de 1 à 4 copies (Redis) ;
-- le **backend est le service le plus sollicité** : chaque page PHP l'appelle. À 3 copies (son maximum), il restait
+- le **backend est le service le plus sollicité** : à 3 copies (son maximum), il restait
   à 171 % de sa demande CPU. Sur le cluster cible, augmenter sa demande CPU et son maximum de copies ;
 - une nouvelle copie du backend met environ 1 minute à être prête quand le nœud est chargé (démarrage de Python et
   vérification des vues). Pendant ce temps, le débit baisse un peu, car tout tourne sur la même machine.
@@ -410,9 +469,12 @@ Autres comportements de l'application, normaux :
   elles ne sont pas appliquées par Docker Desktop, c'est acceptable en local ; en production, utiliser un CNI qui les
   applique, ou ajouter un mot de passe Redis (dans `REDIS_URL` et dans la configuration des sessions PHP).
 - **MySQL n'existe qu'en un exemplaire** (point unique de défaillance) : s'il tombe, Kubernetes le redémarre et les
-  données sont conservées, mais l'application est coupée 30 à 60 s. Pour la production : base MySQL gérée en haute
-  disponibilité, ou MySQL Operator sur un cluster d'au moins 3 nœuds. Ce n'est pas possible sur Docker Desktop
-  (un seul nœud).
+  données sont conservées, mais les pages qui lisent la base échouent jusqu'à son retour (mesuré : 29 s, pages
+  bloquées jusqu'à 15 s puis erreur 504). Pour la production : base MySQL gérée en haute disponibilité, ou MySQL
+  Operator sur un cluster d'au moins 3 nœuds. Ce n'est pas possible sur Docker Desktop (un seul nœud).
+- **Redis n'existe qu'en un exemplaire, sans disque** : s'il redémarre (7 s mesurées), toutes les sessions PHP sont
+  perdues et **tous les utilisateurs doivent se reconnecter** ; les compteurs de mots de passe faux repartent aussi
+  de zéro. Pour la production : Redis géré, ou Redis avec réplique (Sentinel) et sauvegarde sur disque.
 - Les **NetworkPolicy** sont écrites, mais le Kubernetes de Docker Desktop ne les applique pas par défaut :
   elles ne seront effectives que sur un cluster avec un CNI compatible.
 - metrics-server tourne avec `--kubelet-insecure-tls` : acceptable **uniquement** en local (voir l'étape 9).
@@ -451,6 +513,7 @@ kubectl -n learnagement top pods                     # CPU et mémoire de chaque
 | `kubectl get hpa` affiche `cpu: <unknown>` | metrics-server pas encore prêt (1 min après le démarrage), ou absent | attendre ; sinon `kubectl -n kube-system logs deploy/metrics-server` |
 | `error: Metrics API not available` | metrics-server en cours de démarrage | attendre une minute |
 | Les copies ne redescendent pas après un test | normal : l'autoscaler attend 5 min de calme avant de retirer une copie | attendre |
+| PHP et le backend ont toujours 2 copies au repos | normal : minimum fixé à 2 dans `base/hpa.yaml` (étape 12) | — |
 
 Sous Windows PowerShell 5.1 : `git` n'est pas forcément dans le PATH (il est disponible via WSL :
 `wsl -d Ubuntu -e git ...`), et `Get-Content` ne gère pas les chemins contenant `[...]`
@@ -464,4 +527,5 @@ Sous Windows PowerShell 5.1 : `git` n'est pas forcément dans le PATH (il est di
 2. Ajuster les `requests` CPU/mémoire et les maximums des autoscalers d'après les mesures, sur le cluster cible,
    en commençant par le backend.
 3. Préparer un overlay **production** : TLS, nom de domaine, vrais secrets, registry d'images, metrics-server sans
-   `--kubelet-insecure-tls`, MySQL haute disponibilité et sauvegardes.
+   `--kubelet-insecure-tls`, MySQL haute disponibilité et sauvegardes, Redis avec réplique (les sessions survivent
+   à un redémarrage).

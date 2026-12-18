@@ -61,11 +61,15 @@ deux, **sans modifier le code de l'application** :
 
 | Service | Copies min → max |
 |---|---|
-| `front-php` | 1 → 4 |
-| `backend` | 1 → 3 |
+| `front-php` | **2** → 4 |
+| `backend` | **2** → 3 |
 | `front-nextjs` | 1 → 3 |
 | `front-dash` | 1 → 2 (512 Mi réservés par copie) |
 
+- **Minimum de 2 copies pour PHP et le backend** : si une copie s'arrête, l'autre répond pendant que Kubernetes la
+  remplace (12 s pour PHP, ~30 s pour le backend). Test de pannes : 0 erreur avec 2 copies, 15 s d'erreurs 503 avec
+  une seule copie de PHP (voir [kubernetes/README.md, étape 12](../README.md#étape-12--test-de-pannes-et-minimum-de-2-copies)).
+  Next.js et Dash restent à 1 pour économiser la mémoire du nœud.
 - Les maximums sont dimensionnés pour un cluster à un seul nœud (Docker Desktop, 5,6 Gi). Sur un cluster plus grand,
   les augmenter dans un overlay.
 - Il faut **metrics-server** dans le cluster (`kubectl top pods` doit répondre). Il n'est pas dans `base` : il
@@ -102,7 +106,8 @@ Les autres interfaces n'ont pas besoin de Redis pour leurs sessions : Next.js ut
 Le backend bloque un client après 5 mots de passe faux pour un même compte et une même IP (30 pour une IP seule),
 avec une attente qui double à chaque échec, de 30 s à 15 min (`backend_python/auth/login_throttle.py`). Pour que
 cette limite ne grandisse pas avec le nombre de copies, les compteurs doivent être communs à toutes les copies :
-- `backend.yaml` donne `REDIS_URL=redis://redis:6379/1` au backend, qui range alors ses compteurs dans Redis.
+- `backend.yaml` donne `REDIS_URL=redis://redis:6379/1` au backend, qui range alors ses compteurs dans Redis
+  (`backend_python/auth/login_throttle_redis.py`).
   Chaque compteur s'efface seul après 1 h sans nouvel échec.
 - Sans `REDIS_URL` (Docker Compose, une seule copie), les compteurs restent dans la mémoire du backend.
 - Si Redis ne répond pas, le backend revient aux compteurs en mémoire et écrit « Redis injoignable » dans ses logs :
@@ -203,6 +208,6 @@ CI (`.github/workflows/kubernetes-images.yml`).
   pas repris.
 - Les scripts SQL d'initialisation ne sont **pas** montés par `base` : l'overlay choisit les données. Ces scripts
   ne s'exécutent que sur un volume vide ; ils ne servent pas à migrer une base existante.
-- Requests/limits estimées, pas encore mesurées sur un cluster cible : 850m CPU et 1,7 Gi demandés au minimum
-  (1 copie de chaque), plus 100m / 128 Mi pour le Job. Au maximum des autoscalers : 1,8 CPU et 3,6 Gi.
+- Requests/limits estimées, pas encore mesurées sur un cluster cible : 1 050m CPU et ~2,1 Gi demandés au minimum
+  (2 copies de PHP et du backend, 1 de chaque autre service), plus 100m / 128 Mi pour le Job. Au maximum des autoscalers : 1,8 CPU et 3,6 Gi.
 - Pas de TLS, de nom de domaine, de phpMyAdmin, de service IA ni d'Ollama.

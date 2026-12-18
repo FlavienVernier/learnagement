@@ -3,6 +3,9 @@
 # averageUtilization is a percentage of the container CPU *request* (resources.requests.cpu in the Deployment).
 # Max replicas are sized for a single-node local cluster (~5.6 Gi allocatable); raise them on a bigger cluster.
 # Stateful services are not autoscaled: MySQL (one primary, see docs) and Redis (single shared session store).
+# front-php and backend keep at least 2 copies: when a copy stops, the other one keeps answering while Kubernetes
+# replaces it (resilience test: 15 s of HTTP 503 with 1 PHP copy, none with 2; a new backend copy needs ~30 s).
+# Next.js and Dash keep 1 copy minimum to save memory on a single-node cluster.
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -15,7 +18,7 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: front-php
-  minReplicas: 1
+  minReplicas: 2
   maxReplicas: 4
   metrics:
     - type: Resource
@@ -41,7 +44,7 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: backend
-  minReplicas: 1
+  minReplicas: 2
   maxReplicas: 3
   metrics:
     - type: Resource

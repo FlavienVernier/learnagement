@@ -195,7 +195,7 @@ spec:
                 configMapKeyRef:
                   name: learnagement-app-config
                   key: CAS_ALLOWED_GROUPS_4_ETUDIANT
-            # Failed-login counters shared by every Backend copy (backend_python/auth/login_throttle.py), so the
+            # Failed-login counters shared by every Backend copy (backend_python/auth/login_throttle_redis.py), so the
             # limit does not grow with the number of copies. Database 1: PHP sessions use database 0.
             # Without this variable (Docker Compose, one copy) the counters stay in memory.
             - name: REDIS_URL

@@ -1,4 +1,5 @@
-"""Tests de auth/login_throttle.py : règles de blocage, stockage en mémoire et stockage partagé dans Redis.
+"""Tests de auth/login_throttle.py (règles de blocage, stockage en mémoire) et de auth/login_throttle_redis.py
+(stockage partagé dans Redis).
 
 Chaque test charge sa propre instance du module, comme une copie du backend qui démarre. Deux instances reliées au
 même faux Redis (fakeredis) représentent deux copies du backend derrière le même Service Kubernetes.
@@ -12,8 +13,10 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException
 
-redis = pytest.importorskip("redis")
+pytest.importorskip("redis")
 fakeredis = pytest.importorskip("fakeredis")
+
+from auth import login_throttle_redis  # noqa: E402  (après importorskip : ce module importe redis)
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "auth" / "login_throttle.py"
 USER, IP = "alice@lnm.fr", "192.0.2.10"
@@ -39,8 +42,9 @@ def new_copy(monkeypatch, redis_server=None, clock=None):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     if redis_server is not None:
-        module._redis = fakeredis.FakeRedis(server=redis_server, decode_responses=True)
-        module._REDIS_ERRORS = (redis.RedisError, OSError)
+        client = fakeredis.FakeRedis(server=redis_server, decode_responses=True)
+        module._redis = login_throttle_redis.RedisCounters(client, module.WINDOW_S)
+        module._REDIS_ERRORS = login_throttle_redis.ERRORS
     if clock is not None:
         monkeypatch.setattr(module, "time", clock)
     return module
@@ -153,7 +157,7 @@ def test_counters_expire_in_redis_after_the_window(monkeypatch):
     server = fakeredis.FakeServer()
     copy = new_copy(monkeypatch, server)
     fail(copy, 1)
-    ttl = copy._redis.ttl(copy.REDIS_PREFIX + f"ui:{USER}|{IP}")
+    ttl = copy._redis.client.ttl(login_throttle_redis.PREFIX + f"ui:{USER}|{IP}")
     assert 0 < ttl <= copy.WINDOW_S
 
 
@@ -181,7 +185,7 @@ def test_redis_url_selects_the_shared_storage(monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)   # aucune connexion à ce stade
     assert module._redis is not None
-    assert module._redis.connection_pool.connection_kwargs["db"] == 1
+    assert module._redis.client.connection_pool.connection_kwargs["db"] == 1
 
 
 def test_redis_down_falls_back_to_memory_and_warns(monkeypatch, caplog):

@@ -5,7 +5,8 @@ Chaque échec est compté pour le couple compte+IP (strict) et pour l'IP seule (
 gratuits, la clé est bloquée pendant un délai qui double à chaque nouvel échec.
 
 Où sont rangés les compteurs :
-- REDIS_URL défini (Kubernetes, plusieurs copies du backend) : dans Redis, partagés par toutes les copies.
+- REDIS_URL défini (Kubernetes, plusieurs copies du backend) : dans Redis, partagés par toutes les copies
+  (auth/login_throttle_redis.py).
   La limite reste la même quel que soit le nombre de copies, et survit au redémarrage d'une copie.
 - REDIS_URL absent (Docker Compose, une seule copie) : dans la mémoire de ce processus.
 Si Redis ne répond pas, les compteurs en mémoire prennent le relais et un avertissement est écrit dans les logs :
@@ -13,7 +14,6 @@ la protection est alors moins bonne (non partagée), mais jamais désactivée.
 """
 import logging
 import os
-import secrets
 import time
 from threading import Lock
 from fastapi import HTTPException, status
@@ -31,9 +31,7 @@ WINDOW_S      = 3600    # oubli des échecs après 1 h sans échec
 PURGE_EVERY_S = 60
 U_ALERT_FAILS = 50      # alerte (log seulement) si un compte reçoit trop d'échecs toutes IP confondues
 
-REDIS_PREFIX       = "lnm:throttle:"   # toutes les clés de ce module commencent ainsi
-REDIS_TIMEOUT_S    = 0.5               # une connexion ne doit jamais attendre Redis plus longtemps
-REDIS_WARN_EVERY_S = 60                # au plus un avertissement « Redis injoignable » par minute
+REDIS_WARN_EVERY_S = 60   # au plus un avertissement « Redis injoignable » par minute
 
 # Compteurs en mémoire : utilisés sans REDIS_URL, ou si Redis ne répond pas.
 _lock = Lock()
@@ -43,23 +41,18 @@ _last_purge = 0.0
 _last_redis_warning = 0.0
 
 
-def _connect_redis():
-    """Client Redis si REDIS_URL est défini, sinon None (la connexion réelle se fait à la première commande)."""
+def _redis_counters():
+    """Compteurs partagés dans Redis si REDIS_URL est défini, sinon None ; et les erreurs d'un Redis injoignable."""
     url = os.getenv("REDIS_URL", "").strip()
     if not url:
         return None, ()
-    import redis  # importé seulement si REDIS_URL est défini : Docker Compose n'en a pas besoin
+    from auth import login_throttle_redis   # seulement si REDIS_URL est défini : Docker Compose n'a pas redis
 
-    client = redis.Redis.from_url(
-        url,
-        socket_timeout=REDIS_TIMEOUT_S,
-        socket_connect_timeout=REDIS_TIMEOUT_S,
-        decode_responses=True,
-    )
-    return client, (redis.RedisError, OSError)
+    client = login_throttle_redis.connect(url)
+    return login_throttle_redis.RedisCounters(client, WINDOW_S), login_throttle_redis.ERRORS
 
 
-_redis, _REDIS_ERRORS = _connect_redis()
+_redis, _REDIS_ERRORS = _redis_counters()
 
 
 def _norm(username: str) -> str:
@@ -142,41 +135,12 @@ def _memory_reset(key: str) -> None:
         _state.pop(key, None)
 
 
-# ── Stockage partagé dans Redis ──
-# Une clé de hachage par compteur {fails, last}, effacée par Redis après WINDOW_S sans nouvel échec
-# (remplace la purge). Les commandes d'un même échec sont envoyées en une transaction : deux copies qui comptent
-# en même temps ne perdent aucun échec.
-
-def _redis_read(key: str) -> tuple[int, float]:
-    fails, last = _redis.hmget(REDIS_PREFIX + key, "fails", "last")
-    return int(fails or 0), float(last or 0.0)
-
-
-def _redis_add_failure(key: str, now: float) -> None:
-    k = REDIS_PREFIX + key
-    pipe = _redis.pipeline(transaction=True)
-    pipe.hincrby(k, "fails", 1)
-    pipe.hset(k, "last", now)
-    pipe.expire(k, WINDOW_S)
-    pipe.execute()
-
-
-def _redis_add_account_failure(u: str, now: float) -> int:
-    k = f"{REDIS_PREFIX}u:{u}"
-    pipe = _redis.pipeline(transaction=True)
-    pipe.zremrangebyscore(k, "-inf", now - WINDOW_S)
-    pipe.zadd(k, {f"{now}:{secrets.token_hex(4)}": now})   # membre unique, même pour deux échecs simultanés
-    pipe.zcard(k)
-    pipe.expire(k, WINDOW_S)
-    return pipe.execute()[2]
-
-
 # ── Choix du stockage ──
 
 def _read(key: str, now: float) -> tuple[int, float]:
     if _redis is not None:
         try:
-            return _redis_read(key)
+            return _redis.read(key)
         except _REDIS_ERRORS as error:
             _redis_failed(error)
     return _memory_read(key, now)
@@ -185,7 +149,7 @@ def _read(key: str, now: float) -> tuple[int, float]:
 def _add_failure(key: str, now: float) -> None:
     if _redis is not None:
         try:
-            return _redis_add_failure(key, now)
+            return _redis.add_failure(key, now)
         except _REDIS_ERRORS as error:
             _redis_failed(error)
     _memory_add_failure(key, now)
@@ -194,7 +158,7 @@ def _add_failure(key: str, now: float) -> None:
 def _add_account_failure(u: str, now: float) -> int:
     if _redis is not None:
         try:
-            return _redis_add_account_failure(u, now)
+            return _redis.add_account_failure(u, now)
         except _REDIS_ERRORS as error:
             _redis_failed(error)
     return _memory_add_account_failure(u, now)
@@ -203,7 +167,7 @@ def _add_account_failure(u: str, now: float) -> int:
 def _reset(key: str) -> None:
     if _redis is not None:
         try:
-            _redis.delete(REDIS_PREFIX + key)
+            _redis.reset(key)
         except _REDIS_ERRORS as error:
             _redis_failed(error)
     _memory_reset(key)   # aussi en mémoire : efface un éventuel compteur noté pendant une panne de Redis

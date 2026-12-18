@@ -68,6 +68,11 @@ responsable.
 - [x] Test de charge anonyme (`kubernetes/load-test.py --anonymous`) : 17 439 requêtes, 1 seule erreur 503.
 - [x] Test de charge **avec connexion** : 30 sessions simultanées (même compte de test), 8 035 requêtes en 3 min,
   100 % OK, **0 session perdue** pendant que PHP passait de 1 à 4 copies.
+- [x] Test de pannes sous charge (`kubernetes/resilience-test.ps1` + `load-test.py --events`) : avec 2 copies, la
+  suppression d'une copie de PHP ou du backend ne produit aucune erreur.
+- [x] Minimum de **2 copies** pour PHP et le backend (`base/hpa.yaml`, vérifié par `validate_base.py`).
+- [ ] Redis en un seul exemplaire, sans disque : un redémarrage déconnecte tous les utilisateurs PHP. En
+  production : Redis géré ou avec réplique.
 - [ ] Test de charge avec **plusieurs comptes différents**, depuis plusieurs machines, sur le cluster cible.
 - [ ] metrics-server sur le cluster cible **sans** `--kubelet-insecure-tls` (`kubectl top nodes` répond).
 - [ ] `requests`/`limits` mesurées sous une charge représentative ; maximums des autoscalers adaptés au cluster.
