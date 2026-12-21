@@ -112,16 +112,16 @@ Trait plein : chiffrement en production assuré par le dépôt. Trait pointillé
 | phpMyAdmin | 8080 | 48080 |
 | MySQL | **aucun** | **aucun** |
 
-❌ Les ports sont publiés **sans adresse d'écoute** (`4000:4000`, pas `127.0.0.1:4000:4000`), donc sur toutes les interfaces de l'hôte. Le fichier `__env_skeleton.env` indique qu'en production le backend et l'administration ne devraient être accessibles que depuis l'hôte : cela n'est pas mis en œuvre dans `docker-compose.yml.skeleton`. L'exposition réelle dépend du **pare-feu de l'hôte** (⚠️).
+❌ Les ports sont publiés **sans adresse d'écoute** (`4000:4000`, pas `127.0.0.1:4000:4000`), donc sur toutes les interfaces de l'hôte. Le fichier `deploy/env.skeleton` indique qu'en production le backend et l'administration ne devraient être accessibles que depuis l'hôte : cela n'est pas mis en œuvre dans `docker-compose.yml.skeleton`. L'exposition réelle dépend du **pare-feu de l'hôte** (⚠️).
 
 ### Certificats
 
 | Répertoire (hôte) | Monté dans | Utilisé par | Rôle |
 |---|---|---|---|
-| `SSL_EXTERNAL_DIR` | `/etc/ssl/learnagement-external/` | front PHP, Dash, NextJS | Certificat présenté aux navigateurs (Let's Encrypt en production, `mkcert` en développement, cf. `Doc/prod.md`) |
+| `SSL_EXTERNAL_DIR` | `/etc/ssl/learnagement-external/` | front PHP, Dash, NextJS | Certificat présenté aux navigateurs (Let's Encrypt en production, `mkcert` en développement, cf. `docs/prod.md`) |
 | `SSL_INTERNAL_DIR` | `/etc/ssl/learnagement-internal/` | backend, et tous les clients du backend | Certificat du backend, utilisé aussi comme autorité par PHP et Dash |
 
-Le certificat interne doit inclure, dans ses noms alternatifs (SAN), le nom du conteneur backend (`learnagement_backend_python_<instance>`), sinon la vérification côté PHP et Dash échoue. La commande `openssl` de `Doc/prod.md` ne le fait pas : à compléter.
+Le certificat interne doit inclure, dans ses noms alternatifs (SAN), le nom du conteneur backend (`learnagement_backend_python_<instance>`), sinon la vérification côté PHP et Dash échoue. La commande `openssl` de `docs/prod.md` ne le fait pas : à compléter.
 
 ### Secrets
 

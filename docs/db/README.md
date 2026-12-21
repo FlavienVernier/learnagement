@@ -1,4 +1,4 @@
-# [General Normalization and spécific Normalisations](../doc.md)
+# [General Normalization and spécific Normalisations](../README.md)
 
 ## DB Normalization
 
@@ -27,9 +27,9 @@ Nous avons donc 3 types de table:
 
 ### DB Files organisation
 
-L'ensemble des fichiers de BD se placent dans les répertoires <GIT Repo>/freeData/ et <GIT Repo>/sql/.
-The "freeData" directory contains free data used as examples or to texture the application. This directory is provided by git
-The "sql" directory contains all sql scripts used to start the application, including links to data.
+L'ensemble des fichiers de BD se placent dans les répertoires <GIT Repo>/database/open-data/ et <GIT Repo>/database/migrations/.
+The "open-data" directory contains free data used as examples or to texture the application. This directory is provided by git
+The "migrations" directory contains all sql scripts used to start the application, including links to data.
 A "data" directory contains the data used to start the application is automatically created at start-up. This directory is private and must never be published.
 Le nom des fichiers respecte la convention Flyway :
 
@@ -47,4 +47,4 @@ La description débute par :
 
 **ATTENTION** : un fichier ```.sql``` ne doit **jamais** être modifié, toute modification de la BD implique un nouveau fichier ```.sql``` 
 
-[Back](../doc.md)
+[Back](../README.md)
