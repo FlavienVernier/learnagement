@@ -10,24 +10,24 @@ import shutil
 import subprocess
 import datetime
 
-import db_backup
-import docker
-import docker_compose
+from launcher import db_backup
+from launcher import docker
+from launcher import docker_compose
 import dotenv
 import asyncio
 import click
 from click_default_group import DefaultGroup
 
-from docker import __is_traefik_up, __wait_for_mysql_healthy__
+from launcher.docker import __is_traefik_up, __wait_for_mysql_healthy__
 #from dotenv import load_dotenv
-from env import remove_env_file, load_env, previous_env
-from git import __get_git_branch
+from launcher.env import remove_env_file, load_env, previous_env
+from launcher.git import __get_git_branch
 from pwdlib import PasswordHash
 from pwdlib.hashers.bcrypt import BcryptHasher
 from pathlib import Path
 
-from config import RED, GREEN, YELLOW, NC, containers, envs
-from tools import __protect_tty__
+from launcher.config import RED, GREEN, YELLOW, NC, containers, envs
+from launcher.tools import __protect_tty__
 
 logging.basicConfig(format=f'{RED}Learnagement   |{NC}  %(asctime)s,%(msecs)03d - %(levelname)s - %(message)s',
                     level=logging.INFO,
@@ -37,8 +37,8 @@ logging.basicConfig(format=f'{RED}Learnagement   |{NC}  %(asctime)s,%(msecs)03d 
 
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent
-DOCKER_DIR = ROOT / "docker"
-DB_DIR = ROOT / "db"
+DOCKER_DIR = ROOT / "deploy"
+DB_DIR = ROOT / "database"
 
 ALGORITHM = "HS256"
 MIN_KEY_BYTES = 32   # RFC 7518 §3.2 pour HS256
@@ -197,11 +197,11 @@ async def __set_lnm_administrator_with_retry__(max_retries: int = 10, retry_dela
 
 def __dbConfiguration__():
 
-    init_db_folder = os.path.join("db", "docker-entrypoint-initdb.d")
+    init_db_folder = os.path.join("database", "docker-entrypoint-initdb.d")
     try:
         os.makedirs(init_db_folder, exist_ok=False) # if it exists, an exception is thrown
 
-        sql_folder = os.path.join("db", "sql")
+        sql_folder = os.path.join("database", "migrations")
         for filename in os.listdir(sql_folder):
              source_path = os.path.join(sql_folder, filename)
              target_path = os.path.join(init_db_folder, filename)
@@ -221,12 +221,12 @@ def __dbData_configuration__():
     logging.info(f"{GREEN}Configure the initial data folder{NC}")
     
     # Création du répertoire de données initiales s'il n'existe pas
-    data_folder = os.path.join("db", "data")
+    data_folder = os.path.join("database", "data")
     try:
         os.makedirs(data_folder, exist_ok=False) # if it exists, an exception is thrown
 
         print(f"If you want an initial data set, put it into '{data_folder}' folder with name matches with [0-9]*.sql.")
-        print("Free data samples are available at 'db/freeData' folder.")
+        print("Free data samples are available at 'database/open-data' folder.")
         input("Then press enter")
             
     except OSError as error:
@@ -362,7 +362,7 @@ def switch_to_env(env):
 
     logging.info(f"{GREEN}Switch to env: {old_env} -> {env}{NC}")
 
-    compose_file = os.path.join("docker", "docker-compose.yml")
+    compose_file = os.path.join("deploy", "docker-compose.yml")
     if os.path.exists(compose_file):
         os.remove(compose_file)
 
@@ -405,9 +405,9 @@ def __from_scratch__():
 
         try:
             # Never delete user data !!!
-            #shutil.rmtree(os.path.join("db", "data"), ignore_errors=True)
-            shutil.rmtree(os.path.join("db", "docker-entrypoint-initdb.d"), ignore_errors=True)
-            os.remove(os.path.join("docker", "docker-compose.yml"))
+            #shutil.rmtree(os.path.join("database", "data"), ignore_errors=True)
+            shutil.rmtree(os.path.join("database", "docker-entrypoint-initdb.d"), ignore_errors=True)
+            os.remove(os.path.join("deploy", "docker-compose.yml"))
         except FileNotFoundError as e:
             logging.exception(e)
 
@@ -422,14 +422,14 @@ async def __start__(docker_option=None, restore=False):
     if not docker_option:
         docker_option = []
 
-    # restore: db/docker-entrypoint-initdb.d already built by db_backup.prepare_restore
-    # (schema scripts + backup in version order); db/data must not be added on top.
+    # restore: database/docker-entrypoint-initdb.d already built by db_backup.prepare_restore
+    # (schema scripts + backup in version order); database/data must not be added on top.
     __dbConfiguration__()
     if not restore:
         __dbData_configuration__()
 
     if os.environ["ENV"] == "prod" and os.getenv("TRAEFIK_MODE") == "local":
-        from Learnagement_Security import generate_traefik_local_cert  # adaptez le nom du module
+        from launcher.security import generate_traefik_local_cert  # adaptez le nom du module
         generate_traefik_local_cert()
     docker_compose.gen_docker_compose_yml(containers[os.environ["ENV"]])
 
@@ -589,10 +589,10 @@ def __searchReplaceInFile__(fileName, patern, value):
         file.write(filedata)
 
 @cli.command(help="Backup the database data, tagged with the DB schema version")
-@click.option("--backup_folder", "--backup-folder", default="db/backup", help="Destination folder")
+@click.option("--backup_folder", "--backup-folder", default="database/backup", help="Destination folder")
 @click.option("--schema-version", "--schema_version", default=None,
               help="Force the schema version written in the backup (e.g. 0.4.0) if it cannot be detected")
-def backupDB(backup_folder="db/backup", schema_version=None):
+def backupDB(backup_folder="database/backup", schema_version=None):
     """
     Data only (no structure, no views, no triggers) + schema version, in a single file
     V<version>__backup_<instance>_<date>.sql. Reload it with: start --restore <file>

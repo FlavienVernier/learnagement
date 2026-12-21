@@ -3,7 +3,7 @@ import os
 import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PHP = os.path.join(ROOT, "front_PHP")
+PHP = os.path.join(ROOT, "app", "web")
 LINK_VIEWS = ("views/dashboard/python.php", "views/dashboard/nextjs.php")
 
 
@@ -13,7 +13,7 @@ def _read(*path):
 
 
 def _cookie_options():
-    auth = _read("front_PHP", "utils", "auth.php")
+    auth = _read("app", "web", "utils", "auth.php")
     block = re.search(r"function setTokenCookie.*?\]\);", auth, re.S)
     assert block, "setTokenCookie introuvable"
     return block.group(0)
@@ -21,7 +21,7 @@ def _cookie_options():
 
 def test_links_to_dash_and_next_carry_no_token():
     for view in LINK_VIEWS:
-        source = _read("front_PHP", view)
+        source = _read("app", "web", view)
         assert "jwt_token" not in source
         assert not re.search(r"[?&](jwt_)?token=", source)
 
@@ -44,6 +44,6 @@ def test_token_cookie_is_httponly_strict_and_host_only():
 
 
 def test_login_sets_and_logout_clears_the_cookie():
-    auth = _read("front_PHP", "utils", "auth.php")
+    auth = _read("app", "web", "utils", "auth.php")
     assert "setTokenCookie($jwt, 0);" in auth
     assert "setTokenCookie('', time() - 3600);" in auth
