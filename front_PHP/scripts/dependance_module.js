@@ -10,7 +10,6 @@ const FILTER_FIELD_MAP = {
     'module-filter':  ['name'],       
 };
 
-console.log("token", token);
 console.log("id utilisateur", userId);
 console.log("Données pour le Gantt :", dataGantt);
 
@@ -372,8 +371,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 const response = await fetch(window.location.href, {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${token}`
+                        'Content-Type': 'application/json'
                     },
                     body: JSON.stringify(payload)
                     });

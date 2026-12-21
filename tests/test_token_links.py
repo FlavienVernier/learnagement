@@ -47,3 +47,18 @@ def test_login_sets_and_logout_clears_the_cookie():
     auth = _read("front_PHP", "utils", "auth.php")
     assert "setTokenCookie($jwt, 0);" in auth
     assert "setTokenCookie('', time() - 3600);" in auth
+
+
+def test_no_php_view_prints_the_token_in_the_page():
+    # PHP exécute aussi une balise <?= ... ?> placée dans un commentaire JavaScript
+    printed = re.compile(r"<\?(?:=|php\s+echo)(?:(?!\?>).)*(?:jwt_token|\$token\s*\)?\s*\?>)", re.S)
+    for folder, _, files in os.walk(os.path.join(PHP, "views")):
+        for name in files:
+            if name.endswith(".php"):
+                source = _read(os.path.relpath(os.path.join(folder, name), ROOT))
+                assert not printed.search(source), name
+
+
+def test_module_page_script_does_not_use_the_token():
+    source = _read(PHP, "scripts", "dependance_module.js")
+    assert not re.search(r"\btoken\b", source)
