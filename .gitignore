@@ -9,7 +9,7 @@
 # data and backup directories store private data, NEVER PUT IN ON GIT 
 **/data
 **/backup
-db/docker-entrypoint-initdb.d
+database/docker-entrypoint-initdb.d
 
 __pycache__
 .*
@@ -19,14 +19,14 @@ __pycache__
 !.dockerignore
 
 # private files that contain password, NEVER PUT IN ON GIT (must be replaced by .env)
-docker/docker-compose.yml
+deploy/docker-compose.yml
 certs/
 *.pem
 *.key
 
 
 # don't add js modules on git
-front_NextJS/node_modules/
+lab/javascript/nextjs/node_modules/
 mobility_map/node_modules/
 
 Doc_Private

@@ -1,5 +1,5 @@
-# Contexte nommé "os" du service front_dashplotly (additional_contexts: os: ../front_DashPlotly).
-# En prod, le Dockerfile fait : COPY --from=os requirements.txt  puis  COPY --from=os . /app
+# Contexte nommé "os" du service front_dashplotly (additional_contexts: os: ../app/dashboards).
+# En prod, le Containerfile fait : COPY --from=os requirements.txt  puis  COPY --from=os . /app
 # Tout ce qui n'est pas exclu ici finit donc dans l'image de prod.
 # NE PAS exclure : requirements.txt, main.py, app*.py, core/, assets/ (servi par Dash).
 
@@ -19,6 +19,8 @@
 **/*.swp
 **/.DS_Store
 .dockerignore
+Containerfile
+container
 
 # --- Python : caches et environnements virtuels locaux ---
 **/__pycache__
